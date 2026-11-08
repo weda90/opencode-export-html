@@ -1266,8 +1266,14 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
         const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
         const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+        const shellCmd = toolToShellCommand(t.tool, t.input)
+        const inputLabel = shellCmd ? "Command" : "Input"
+        const inputText = shellCmd ?? t.input
         const inputId = `toolinput-${uniq++}`
-        let body = `<div class="tool-row"><div class="tool-lbl">Input</div><div class="codewrap tool-input-wrap"><button class="copy-btn" type="button" data-target="${inputId}">Copy</button><pre class="tool-input" id="${inputId}">${await highlightPlainAsync(t.input)}</pre></div></div>`
+        let body = `<div class="tool-row"><div class="tool-lbl">${inputLabel}</div><div class="codewrap tool-input-wrap"><button class="copy-btn" type="button" data-target="${inputId}">Copy</button><pre class="tool-input" id="${inputId}">${await highlightPlainAsync(inputText)}</pre></div></div>`
+        if (shellCmd) {
+          body += `<div class="tool-row"><div class="tool-lbl">Input</div><div class="codewrap"><pre class="output">${await highlightPlainAsync(t.input)}</pre></div></div>`
+        }
         const atts: string[] = []
         for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
         for (const a of atts) body += `<div class="tool-row">${a}</div>`
@@ -1278,7 +1284,8 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
           const id = `output-${uniq++}`
           body += `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${html}</pre></div></div>`
         }
-        const cmd = t.title ? `<span class="tool-cmd">${escapeHtml(String(t.title))}</span>` : `<span class="tool-cmd">${escapeHtml(t.input.split("\n")[0]?.slice(0, 120) ?? "")}</span>`
+        const cmdText = shellCmd ?? (t.title ? String(t.title) : t.input.split("\n")[0]?.slice(0, 120) ?? "")
+        const cmd = `<span class="tool-cmd">${escapeHtml(cmdText)}</span>`
         items.push(
           `<details class="toolcard"><summary><span class="tool-arrow">▸</span><span class="tool-name">${escapeHtml(t.tool)}</span>${cmd}` +
             `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
@@ -1295,6 +1302,39 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
     blocks.push(`<div class="turn turn-${isUser ? "user" : "assistant"}">${head}${items.join("")}</div>`)
   }
   return blocks.join("\n")
+}
+
+export function shellQuote(s: string): string {
+  if (s === "") return "''"
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s)) return s
+  return "'" + s.replace(/'/g, "'\\''") + "'"
+}
+
+function toolToShellCommand(tool: string, input: string): string | null {
+  if (tool !== "grep" && tool !== "glob") return null
+  let obj: any = null
+  try {
+    obj = JSON.parse(input)
+  } catch {}
+  if (!obj || typeof obj !== "object") return null
+  if (tool === "grep") {
+    const parts = ["grep", "-rn"]
+    if (obj.literal) parts[1] = "-rnF"
+    if (obj.caseSensitive === false) parts[1] += "i"
+    if (obj.include) parts.push("--include=" + shellQuote(String(obj.include)))
+    if (obj.pattern != null) parts.push(shellQuote(String(obj.pattern)))
+    parts.push(shellQuote(String(obj.path ?? ".")))
+    return parts.join(" ")
+  }
+  if (tool === "glob") {
+    const pattern = obj.pattern != null ? String(obj.pattern) : "*"
+    const dir = String(obj.path ?? ".")
+    const globFlag = obj.hidden ? "" : ""
+    if (pattern.startsWith("**/")) return `find ${shellQuote(dir)} -name ${shellQuote(pattern.slice(3))}${globFlag}`
+    if (pattern.includes("/")) return `find ${shellQuote(dir)} -path ${shellQuote(pattern)}${globFlag}`
+    return `find ${shellQuote(dir)} -name ${shellQuote(pattern)}${globFlag}`
+  }
+  return null
 }
 
 export async function renderDocument(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
