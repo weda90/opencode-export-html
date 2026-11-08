@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
- * export_html — export the current opencode conversation to a single, portable,
+ * export_html: export the current opencode conversation to a single, portable,
  * offline-friendly HTML file (all CSS/JS/theme inline, local images embedded).
  *
  * Sections:
@@ -214,7 +214,7 @@ function localTime(ts: number): string {
 }
 
 function formatDur(ms: number): string {
-  if (!isFinite(ms) || ms < 0) return "—"
+  if (!isFinite(ms) || ms < 0) return "-"
   const s = Math.round(ms / 1000)
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
@@ -228,7 +228,7 @@ function formatTokens(n?: number): string {
 }
 
 function formatCost(c?: number): string {
-  if (!c || !isFinite(c) || c <= 0) return "—"
+  if (!c || !isFinite(c) || c <= 0) return "-"
   return `$${c < 0.01 ? c.toFixed(4) : c.toFixed(2)}`
 }
 
@@ -369,6 +369,8 @@ export async function markdownToHtml(text: string): Promise<string> {
   return highlightFencedHtml(clean)
 }
 
+let fencedCodeId = 0
+
 async function highlightFencedHtml(html: string): Promise<string> {
   const mod = await import("highlight.js")
   const h = (mod.default ?? mod) as any
@@ -384,11 +386,16 @@ async function highlightFencedHtml(html: string): Promise<string> {
       }
     }
   }
+  const wrap = (preHtml: string): string => {
+    const id = `codeblock-${++fencedCodeId}`
+    const withId = preHtml.replace(/^<pre/, `<pre id="${id}"`)
+    return `<div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button>${withId}</div>`
+  }
   let out = html.replace(/(<pre><code class="language-)([^"]+)(">)([\s\S]*?)(<\/code><\/pre>)/g, (_m, open, lang, mid, inner, close) => {
-    return `${open}${lang} hljs${mid}${run(entityDecode(inner), lang)}${close}`
+    return wrap(`${open}${lang} hljs${mid}${run(entityDecode(inner), lang)}${close}`)
   })
   out = out.replace(/(<pre><code>)([\s\S]*?)(<\/code><\/pre>)/g, (_m, open, inner, close) => {
-    return `${open}${run(entityDecode(inner))}${close}`
+    return wrap(`${open}${run(entityDecode(inner))}${close}`)
   })
   return out
 }
@@ -649,7 +656,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   line-height: 1.55; font-size: 15px;
 }
-.wrap { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
+.wrap { width: 90%; max-width: 90%; margin: 0 auto; padding: 24px 20px 64px; }
 header.chat-header { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px; }
 .chat-header-top { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
 h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-word; }
@@ -674,15 +681,16 @@ h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-wo
   background: var(--reason-bg); border-radius: 10px; font-size: 0.82rem;
 }
 .chat { display: flex; flex-direction: column; gap: 20px; }
-.turn { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-wrap: break-word; }
-.turn-user { background: var(--user-bg); border-color: var(--user-border); }
+.turn { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
+.turn-user { background: var(--user-bg); border-color: var(--user-border); overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
 .turn-assistant { background: var(--assistant-bg); }
 .turn-head {
   display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
   font-size: 0.75rem; color: var(--muted); margin-bottom: 8px;
 }
 .turn-name { font-weight: 600; color: var(--fg); font-size: 0.8rem; }
-.markdown { overflow-wrap: break-word; }
+.markdown { overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
+.markdown p, .markdown li, .markdown dd, .markdown dt, .markdown td, .markdown th { overflow-wrap: anywhere; word-break: break-word; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6 { line-height:1.25; margin:1.1em 0 .5em; }
@@ -695,19 +703,36 @@ h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-wo
 .markdown ul,.markdown ol { padding-left:1.4em; }
 .markdown li+li { margin-top:2px; }
 .markdown input[type=checkbox] { margin-right:4px; }
-.codewrap { position: relative; margin: .7em 0; }
-.codewrap pre {
+code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+:not(pre) > code {
+  background: var(--bg-soft); color: var(--fg);
+  padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border);
+  word-break: break-word; overflow-wrap: anywhere;
+}
+pre code {
+  background: transparent; color: inherit; padding: 0; border: 0; border-radius: 0;
+  font-size: inherit; word-break: normal; white-space: pre;
+}
+.markdown pre, .codewrap pre {
   background: var(--code-bg); color: var(--code-fg); border-radius: 10px;
   padding: 12px 14px; overflow-x: auto; font-size: 0.82em; line-height: 1.5;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  margin: 0; white-space: pre-wrap; word-break: break-word;
+  margin: .7em 0; white-space: pre;
+  max-width: 100%;
 }
+.codewrap { position: relative; margin: .7em 0; min-width: 0; max-width: 100%; }
+.codewrap pre { margin: 0; }
 .copy-btn {
   position:absolute; top:8px; right:8px; padding:3px 9px; font-size:0.72rem;
   border:1px solid var(--border); border-radius:6px; background: var(--bg-soft); color: var(--fg);
-  cursor: pointer; opacity:.85;
+  cursor: pointer; opacity:.85; z-index: 1;
 }
+.copy-btn:hover { opacity: 1; }
 .copy-btn.copied { color: var(--ok); }
+.codewrap pre { padding-top: 34px; }
 details.toolcard {
   border:1px solid var(--border); border-radius:10px; background: var(--tool-bg);
   margin: .6em 0; overflow: hidden;
@@ -727,17 +752,19 @@ details[open] > summary .tool-arrow { transform: rotate(90deg); }
 .tool-status.completed { color: var(--ok); }
 .tool-status.running, .tool-status.pending { color: var(--warn); }
 .tool-status.error { color: var(--error-fg); }
-.tool-body { padding: 4px 12px 12px; font-size: 0.82rem; }
+.tool-body { padding: 4px 12px 12px; font-size: 0.82rem; min-width: 0; }
+.tool-row { min-width: 0; max-width: 100%; }
 .tool-row + .tool-row { margin-top: 10px; }
 .tool-lbl { font-size:0.68rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:4px; }
 pre.tool-input {
-  margin:0; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin:0; white-space: pre; overflow-x: auto; max-width: 100%; font-size:.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   background: var(--bg-soft); border:1px solid var(--border); border-radius:8px; padding:8px 10px; color: var(--fg);
 }
 pre.tool-input span.hljs { color: inherit; }
+.tool-input-wrap pre.tool-input { padding-top: 34px; }
 details.tool-error { border:1px solid var(--error-fg); border-radius:8px; overflow:hidden; margin-top:8px; }
 details.tool-error summary { cursor:pointer; padding:6px 10px; font-size:.72rem; color: var(--error-fg); background: var(--error-bg); font-weight:600; }
-details.tool-error pre { margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--error-bg); }
+details.tool-error pre { margin:0; padding:8px 10px; white-space: pre; overflow-x: auto; max-width: 100%; font-size:.8em; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--error-bg); }
 details.reasoning {
   border-left:3px solid var(--warn); border-radius:0 8px 8px 0; background: var(--reason-bg);
   padding: 8px 12px; margin: .6em 0; font-size: 0.85rem; color: var(--muted);
@@ -765,63 +792,79 @@ footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid 
 .hljs-subst { color:#c9d1d9; }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
+/* split diff */
 .edit-diff {
   margin: .6em 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--code-bg);
-  color: var(--code-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .78rem;
+  border: 1px solid var(--border); border-radius: 10px;
+  overflow: hidden; background: var(--code-bg); color: var(--code-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem;
+  min-width: 0; max-width: 100%;
 }
 .edit-diff-header {
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; background: var(--bg-soft);
+  padding: 6px 10px; background: var(--bg-soft);
   border-bottom: 1px solid var(--border); color: var(--fg);
 }
 .edit-diff-header .edit-icon { color: var(--muted); }
 .edit-diff-header .edit-tool { font-weight: 600; }
 .edit-diff-header .edit-file {
-  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-/* split diff */
-.diff-split { overflow-x: auto; }
-.diff-split-summary {
-  display: flex; gap: 10px; justify-content: flex-end; align-items: center;
-  padding: 4px 12px; font-size: .72rem; border-bottom: 1px solid var(--border);
-  background: var(--bg-soft);
-}
-.diff-add-count { color: #3fb950; font-weight: 600; }
-.diff-remove-count { color: #f85149; font-weight: 600; }
-.diff-row {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 28px 48px minmax(0, 1fr);
-  min-height: 21px; line-height: 21px;
-}
-.diff-num {
-  padding: 0 8px; text-align: right; color: #6e7681;
-  background: rgba(110, 118, 129, .08); user-select: none;
-  font-size: .72em;
-}
-.diff-num.empty { background: rgba(110, 118, 129, .04); }
-.diff-num.remove { background: rgba(248, 81, 73, .12); color: #f85149; }
-.diff-num.add { background: rgba(46, 160, 67, .12); color: #3fb950; }
-.diff-code { padding: 0 10px; white-space: pre; overflow: visible; }
-.diff-code.empty { background: rgba(110, 118, 129, .04); }
-.diff-code.remove { background: rgba(248, 81, 73, .18); }
-.diff-code.add { background: rgba(46, 160, 67, .18); }
-.diff-code.old { border-right: 1px solid var(--border); }
-.diff-gutter {
-  display: flex; align-items: center; justify-content: center;
-  color: var(--muted); user-select: none; background: rgba(110, 118, 129, .06);
-}
-.diff-code.remove + .diff-gutter, .diff-num.remove + .diff-code + .diff-gutter { color: #f85149; }
+.diff-split { max-width: 100%; }
+.diff-split-summary { display: flex; gap: 8px; font-weight: 600; }
+.diff-add-count { color: #3fb950; }
+.diff-remove-count { color: #f85149; }
 .diff-hunk {
   padding: 4px 12px; color: #58a6ff;
   background: rgba(56, 139, 253, .10);
-  border-top: 1px solid rgba(56, 139, 253, .12);
-  border-bottom: 1px solid rgba(56, 139, 253, .12);
+  border-bottom: 1px solid var(--border);
+  font-size: .75rem;
+}
+.diff-split-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  background: var(--code-bg);
+}
+.diff-pane {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.diff-pane-left { border-right: 1px solid var(--border); }
+.diff-pane-title {
+  padding: 4px 10px; font-size: .72rem; font-weight: 600; color: var(--muted);
+  background: var(--bg-soft); border-bottom: 1px solid var(--border);
+  position: sticky; left: 0; z-index: 3;
+}
+.diff-rows-wrapper { min-width: max-content; }
+.diff-row-pane {
+  display: flex;
+  align-items: stretch;
+  min-height: 21px;
+  line-height: 21px;
+  width: 100%;
+}
+.diff-num {
+  flex: 0 0 45px;
+  padding: 0 8px; text-align: right; color: #6e7681;
+  user-select: none; font-size: .72em;
+  border-right: 1px solid rgba(255,255,255,0.08);
+  position: sticky; left: 0; z-index: 2;
+  background: var(--code-bg);
+}
+.diff-code { padding: 0 10px; white-space: pre; font-size: .78rem; z-index: 1; }
+.diff-num.remove { background: color-mix(in srgb, #f85149 20%, var(--code-bg)); color: #f85149; }
+.diff-code.remove { background: rgba(248, 81, 73, .15); display: inline-block; min-width: 100%; }
+.diff-num.add { background: color-mix(in srgb, #3fb950 18%, var(--code-bg)); color: #3fb950; }
+.diff-code.add { background: rgba(46, 160, 67, .15); display: inline-block; min-width: 100%; }
+.diff-num.empty { background: color-mix(in srgb, #6e7681 10%, var(--code-bg)); }
+.diff-code.empty { background: rgba(110, 118, 129, .04); }
+.diff-pane::-webkit-scrollbar { height: 6px; }
+.diff-pane::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 4px; }
+@media (max-width: 768px) {
+  .diff-split-container { grid-template-columns: 1fr; }
+  .diff-pane-left { border-right: none; border-bottom: 2px solid var(--border); }
 }
 @media (max-width: 800px) {
   .diff-row {
@@ -829,7 +872,7 @@ footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid 
   }
 }
 @media (max-width: 560px) {
-  .wrap { padding: 16px 12px 48px; }
+  .wrap { width: 95%; max-width: 95%; padding: 16px 12px 48px; }
   .meta-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
   body { font-size: 14px; }
 }
@@ -876,6 +919,46 @@ const JS = `
     btn.classList.add("copied");
     setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1500);
   }
+  function wrapCodeBlocks() {
+    var pres = document.querySelectorAll(".markdown pre");
+    for (var i = 0; i < pres.length; i++) {
+      var pre = pres[i];
+      if (!pre || pre.closest(".codewrap") || pre.classList.contains("output")) continue;
+      if (!pre.id) pre.id = "codeblock-auto-" + i;
+      var wrap = document.createElement("div");
+      wrap.className = "codewrap";
+      var btn = document.createElement("button");
+      btn.className = "copy-btn";
+      btn.type = "button";
+      btn.setAttribute("data-target", pre.id);
+      btn.textContent = "Copy";
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(btn);
+      wrap.appendChild(pre);
+    }
+  }
+  function syncDiffPanes() {
+    var containers = document.querySelectorAll(".diff-split-container");
+    for (var i = 0; i < containers.length; i++) {
+      var panes = containers[i].querySelectorAll(".diff-pane");
+      if (panes.length < 2) continue;
+      var syncing = false;
+      var sync = function (source) {
+        if (syncing) return;
+        syncing = true;
+        var sl = source.scrollLeft;
+        for (var j = 0; j < panes.length; j++) {
+          if (panes[j] !== source) panes[j].scrollLeft = sl;
+        }
+        syncing = false;
+      };
+      for (var k = 0; k < panes.length; k++) {
+        panes[k].addEventListener("scroll", (function (p) { return function () { sync(p); }; })(panes[k]), { passive: true });
+      }
+    }
+  }
+  try { wrapCodeBlocks(); } catch (_) {}
+  try { syncDiffPanes(); } catch (_) {}
   document.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
     if (!btn) return;
@@ -909,12 +992,12 @@ function renderMeta(conv: Conversation, opts: ExportOptions): string {
   const { meta, stats } = conv
   const model = meta.model
     ? escapeHtml(`${meta.model.providerID}/${meta.model.id}`) + (meta.model.variant ? ` (${escapeHtml(meta.model.variant)})` : "")
-    : "—"
+    : "-"
   const durMs = meta.updated - meta.created
   const rows: Array<[string, string]> = [
     ["Model", model],
-    ["Agent", meta.agent ? escapeHtml(meta.agent) : "—"],
-    ["Directory", meta.directory ? `<code>${escapeHtml(meta.directory)}</code>` : "—"],
+    ["Agent", meta.agent ? escapeHtml(meta.agent) : "-"],
+    ["Directory", meta.directory ? `<code>${escapeHtml(meta.directory)}</code>` : "-"],
     ["Started", `<time data-ts="${meta.created}">${escapeHtml(localTime(meta.created))}</time>`],
     ["Duration", formatDur(durMs)],
     ["Messages", String(stats.messages)],
@@ -1073,18 +1156,6 @@ async function highlightDiffLine(text: string, language?: string): Promise<strin
   return escapeHtml(text)
 }
 
-async function renderDiffRow(row: DiffRow, language: string | undefined): Promise<string> {
-  const old = row.old
-  const new_ = row.new
-  const leftCls = old ? (old.kind === "del" ? " remove" : old.kind === "add" ? " add" : "") : " empty"
-  const rightCls = new_ ? (new_.kind === "add" ? " add" : new_.kind === "del" ? " remove" : "") : " empty"
-  const leftNum = old ? `<div class="diff-num old${leftCls}">${old.old ?? ""}</div>` : `<div class="diff-num old empty"></div>`
-  const rightNum = new_ ? `<div class="diff-num new${rightCls}">${new_.new ?? ""}</div>` : `<div class="diff-num new empty"></div>`
-  const leftCode = old ? `<div class="diff-code old${leftCls}">${old.text ? await highlightDiffLine(old.text, language) : ""}</div>` : `<div class="diff-code old empty"></div>`
-  const rightCode = new_ ? `<div class="diff-code new${rightCls}">${new_.text ? await highlightDiffLine(new_.text, language) : ""}</div>` : `<div class="diff-code new empty"></div>`
-  return `<div class="diff-row">${leftNum}${leftCode}<div class="diff-gutter"></div>${rightNum}${rightCode}</div>`
-}
-
 async function renderSplitDiff(diff: string, filePath?: string, counts?: { additions?: number; deletions?: number }): Promise<string> {
   const language = filePath ? detectLanguage(filePath) : undefined
   const hunks = parseDiffHunks(diff)
@@ -1097,14 +1168,37 @@ async function renderSplitDiff(diff: string, filePath?: string, counts?: { addit
       ? `<div class="diff-split-summary"><span class="diff-add-count">+${stats.additions}</span><span class="diff-remove-count">−${stats.deletions}</span></div>`
       : ""
 
-  let body = ""
+  const renderPaneRow = async (side: DiffLine | null, pane: "left" | "right"): Promise<string> => {
+    const cls = side
+      ? side.kind === "add"
+        ? " add"
+        : side.kind === "del"
+          ? " remove"
+          : ""
+      : " empty"
+    const num = side ? (pane === "left" ? side.old ?? "" : side.new ?? "") : ""
+    const code = side?.text ? await highlightDiffLine(side.text, language) : ""
+    return `<div class="diff-row-pane"><div class="diff-num${cls}">${num}</div><div class="diff-code${cls}">${code}</div></div>`
+  }
+
+  let hunksHtml = ""
+  let leftRows = ""
+  let rightRows = ""
   for (const hunk of hunks) {
-    body += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
+    hunksHtml += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
     for (const row of hunk.rows) {
-      body += await renderDiffRow(row, language)
+      leftRows += await renderPaneRow(row.old, "left")
+      rightRows += await renderPaneRow(row.new, "right")
     }
   }
-  return `<div class="diff-split">${summary}${body}</div>`
+
+  return (
+    `<div class="diff-split">${summary}${hunksHtml}` +
+    `<div class="diff-split-container">` +
+    `<div class="diff-pane diff-pane-left"><div class="diff-pane-title">Before</div><div class="diff-rows-wrapper">${leftRows}</div></div>` +
+    `<div class="diff-pane diff-pane-right"><div class="diff-pane-title">After</div><div class="diff-rows-wrapper">${rightRows}</div></div>` +
+    `</div></div>`
+  )
 }
 
 function synthesizeWriteDiff(filePath: string, content: string): string {
@@ -1172,7 +1266,8 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
         const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
         const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
-        let body = `<div class="tool-row"><div class="tool-lbl">Input</div><pre class="tool-input">${await highlightPlainAsync(t.input)}</pre></div>`
+        const inputId = `toolinput-${uniq++}`
+        let body = `<div class="tool-row"><div class="tool-lbl">Input</div><div class="codewrap tool-input-wrap"><button class="copy-btn" type="button" data-target="${inputId}">Copy</button><pre class="tool-input" id="${inputId}">${await highlightPlainAsync(t.input)}</pre></div></div>`
         const atts: string[] = []
         for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
         for (const a of atts) body += `<div class="tool-row">${a}</div>`
@@ -1204,7 +1299,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
 
 export async function renderDocument(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
   const meta = conv.meta
-  const title = `${meta.title} — opencode export`
+  const title = `${meta.title} - opencode export`
   const body = await renderConversation(conv, opts, cwd)
   const modelNote = meta.model ? `${meta.model.providerID}/${meta.model.id}` : "opencode"
   const footer =
@@ -1299,7 +1394,7 @@ export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; part
   const out: Array<{ info: V2Info; parts: V2Part[] }> = []
   for (const m of messages ?? []) {
     if (!m || typeof m !== "object") continue
-    // Already legacy-shaped (e.g. fixtures / tests) — pass through.
+    // Already legacy-shaped (e.g. fixtures / tests): pass through.
     if ("info" in m || "parts" in m) {
       out.push({ info: (m as any).info ?? {}, parts: (m as any).parts ?? [] })
       continue
@@ -1341,7 +1436,7 @@ export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; part
       out.push({ info, parts })
     }
     // Other V2 message kinds (system, compaction, idle, …) carry no
-    // exportable content — skip them.
+    // exportable content: skip them.
   }
   return out
 }

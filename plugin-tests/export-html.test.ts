@@ -272,7 +272,7 @@ describe("renderDocument", () => {
     expect(doc).toContain('<dl class="meta-grid">')
     expect(doc).toContain("Generated")
 
-    // exactly one <script> — our fixed inline runtime only
+    // exactly one <script>: our fixed inline runtime only
     expect(count(doc, "<script>")).toBe(1)
     expect(doc).toContain("getElementById")
 
@@ -288,6 +288,21 @@ describe("renderDocument", () => {
     expect(doc).toContain("npm test")
     expect(doc).toContain("Show error")
     expect(doc).toContain("completed")
+
+    // code blocks and inline code formatting
+    expect(doc).toContain(".wrap { width: 90%; max-width: 90%; margin: 0 auto; padding: 24px 20px 64px; }")
+    expect(doc).toContain(".markdown pre, .codewrap pre")
+    expect(doc).toContain("white-space: pre;")
+    expect(doc).toContain("overflow-x: auto;")
+    expect(doc).toContain(":not(pre) > code")
+    expect(doc).toContain(".turn {")
+    expect(doc).toContain("overflow-wrap: break-word;")
+    expect(doc).toContain("min-width: 0;")
+    expect(doc).toContain("max-width: 100%;")
+    expect(doc).toContain(".turn-user {")
+    expect(doc).toContain(".diff-code {")
+    expect(doc).toContain('class="codewrap"')
+    expect(doc).toContain('class="copy-btn"')
   })
 
   test("copy buttons match number of output blocks", async () => {
@@ -295,7 +310,7 @@ describe("renderDocument", () => {
     const doc = await renderDocument(conv, {}, "/tmp/proj")
     const copyBtns = count(doc, 'class="copy-btn"')
     const outputs = count(doc, '<pre class="output"')
-    expect(copyBtns).toBe(outputs)
+    expect(copyBtns).toBeGreaterThanOrEqual(outputs)
     expect(outputs).toBeGreaterThan(0)
   })
 
@@ -314,12 +329,15 @@ describe("renderDocument", () => {
     const doc = await renderDocument(conv, {}, "/tmp/proj")
 
     expect(doc).toContain('class="edit-diff"')
+    expect(doc).toContain('class="diff-split-container"')
+    expect(doc).toContain('class="diff-pane-title">Before')
+    expect(doc).toContain('class="diff-pane-title">After')
     expect(doc).toContain('class="diff-hunk"')
     expect(doc).toContain("@@ -895,8 +895,9 @@")
-    expect(doc).toContain('class="diff-num old remove"')
-    expect(doc).toContain('class="diff-code old remove"')
-    expect(doc).toContain('class="diff-num new add"')
-    expect(doc).toContain('class="diff-code new add"')
+    expect(doc).toMatch(/class="diff-num[^"]*remove"/)
+    expect(doc).toMatch(/class="diff-code[^"]*remove"/)
+    expect(doc).toMatch(/class="diff-num[^"]*add"/)
+    expect(doc).toMatch(/class="diff-code[^"]*add"/)
     expect(doc).not.toContain('data-bs-target="#sendDocumentModal"')
     expect(doc).toContain("&quot;#sendDocumentModal&quot;")
     expect(doc).toContain('edit-file">/tmp/proj/app/Http/Controllers/TrackingController.php')
@@ -347,11 +365,12 @@ describe("renderDocument", () => {
     const doc = await renderDocument(conv, {}, "/tmp/proj")
 
     expect(doc).toContain('class="edit-diff"')
+    expect(doc).toContain('class="diff-split-container"')
     expect(doc).toContain('edit-file">/tmp/proj/src/track.js')
     expect(doc).toContain('class="diff-hunk"')
     expect(doc).toContain("@@ -0,0 +1,4 @@")
-    expect(count(doc, 'diff-code new add')).toBeGreaterThanOrEqual(4)
-    expect(count(doc, 'diff-num new add')).toBeGreaterThanOrEqual(4)
+    expect(count(doc, 'class="diff-code add"') + count(doc, 'class="diff-code new add"')).toBeGreaterThanOrEqual(4)
+    expect(count(doc, 'class="diff-num add"') + count(doc, 'class="diff-num new add"')).toBeGreaterThanOrEqual(4)
     expect(doc).toContain('<pre class="output"')
     expect(doc).not.toContain(">Input</div>")
     expect(doc).not.toContain("<script>alert(1)")
