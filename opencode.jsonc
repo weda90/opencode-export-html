@@ -1,0 +1,49 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Project permission gates. Mirrors the "Git gates" rules in AGENTS.md.
+  // OpenCode applies the last matching rule. Two forms per verb: the plain
+  // command, and the "rtk git ..." form produced by the rtk rewrite plugin.
+  "permissions": [
+    // G1 commit: always ask.
+    { "action": "shell", "resource": "git commit *", "effect": "ask" },
+    { "action": "shell", "resource": "git -C * commit *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git commit *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git -C * commit *", "effect": "ask" },
+
+    // G2 merge: always ask.
+    { "action": "shell", "resource": "git merge *", "effect": "ask" },
+    { "action": "shell", "resource": "git -C * merge *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git merge *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git -C * merge *", "effect": "ask" },
+
+    // G3 tag: always ask.
+    { "action": "shell", "resource": "git tag *", "effect": "ask" },
+    { "action": "shell", "resource": "git -C * tag *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git tag *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git -C * tag *", "effect": "ask" },
+
+    // G3 push: never from the agent.
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git -C * push *", "effect": "deny" },
+    { "action": "shell", "resource": "rtk git push *", "effect": "deny" },
+    { "action": "shell", "resource": "rtk git -C * push *", "effect": "deny" },
+
+    // G4 history loss: deny the unrecoverable ones.
+    { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
+    { "action": "shell", "resource": "git -C * reset --hard *", "effect": "deny" },
+    { "action": "shell", "resource": "rtk git reset --hard *", "effect": "deny" },
+    { "action": "shell", "resource": "rtk git -C * reset --hard *", "effect": "deny" },
+
+    // G4 work loss: ask before hiding or deleting local work.
+    { "action": "shell", "resource": "git stash *", "effect": "ask" },
+    { "action": "shell", "resource": "git -C * stash *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git stash *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git -C * stash *", "effect": "ask" },
+    { "action": "shell", "resource": "git branch -d *", "effect": "ask" },
+    { "action": "shell", "resource": "git branch -D *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git branch -d *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git branch -D *", "effect": "ask" },
+    { "action": "shell", "resource": "git worktree remove *", "effect": "ask" },
+    { "action": "shell", "resource": "rtk git worktree remove *", "effect": "ask" }
+  ]
+}

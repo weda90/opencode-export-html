@@ -72,6 +72,8 @@ called through the API.
 | `--output <path>` | Output file path |
 | `--theme dark\|light\|auto` | Color theme |
 | `--include-reasoning` | Include thinking/reasoning blocks |
+| `--no-include-reasoning` | Exclude thinking/reasoning blocks (included by default for json/md) |
+| `--format json\|md\|html` | Comma-separated export formats (default: html) |
 | `--no-include-files` | Do not embed local files as data URIs (embedding is on by default) |
 | `--no-redact` | Disable secret redaction |
 | `--title <text>` | Override report title |
@@ -81,6 +83,12 @@ called through the API.
 Default output is `./exports/<title>-<timestamp>.html` under the session's
 working directory (which may be a git worktree). Use `--output` to place it
 elsewhere.
+
+When `--format` lists more than one format (e.g. `--format md,html`), every
+format is written from a single session pass. With `--output base` (no
+extension) each format writes `base.json`, `base.md`, or `base.html` — never
+a double extension like `base.md.md`. The TUI toast lists every exported
+file ("N files exported: ...").
 
 ### `/export-html` (legacy, prompt-based)
 

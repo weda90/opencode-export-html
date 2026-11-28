@@ -5,7 +5,7 @@ export const EXPORT_STATUS_FILE = ".export-session.json"
 
 export type ExportStatus =
   | { status: "running"; started: number }
-  | { status: "done"; started: number; file: string; messages?: number; tools?: number }
+  | { status: "done"; started: number; file: string; files?: string[]; messages?: number; tools?: number }
   | { status: "error"; started: number; message: string }
 
 export function statusKey(status: ExportStatus): string {
@@ -33,7 +33,10 @@ export async function checkExportStatus(
   if (status.status === "running") {
     context.ui.toast.show({ title: "Export", message: "Exporting session...", variant: "info", duration: 3000 })
   } else if (status.status === "done") {
-    context.ui.toast.show({ title: "Export complete", message: status.file, variant: "success", duration: 8000 })
+    const files = status.files?.length ? status.files : [status.file]
+    const message =
+      files.length === 1 ? files[0] : `${files.length} files exported: ${files.join(", ")}`
+    context.ui.toast.show({ title: "Export complete", message, variant: "success", duration: 8000 })
   } else {
     context.ui.toast.show({ title: "Export failed", message: status.message, variant: "error", duration: 8000 })
   }
