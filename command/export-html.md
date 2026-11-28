@@ -7,6 +7,8 @@ Call the `export_html` tool once to export this conversation to a single-file, o
 - `--output <path>`  ->  output
 - `--theme dark|light|auto`  ->  theme
 - `--include-reasoning`  ->  includeReasoning: true
+- `--no-include-reasoning`  ->  includeReasoning: false
+- `--format json|md|html`  ->  format (comma-separated, default: html)
 - `--include-files`  ->  includeFiles: true
 - `--no-redact`  ->  redact: false
 - `--title <text>`  ->  title

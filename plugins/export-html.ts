@@ -176,6 +176,10 @@ export function parseExportArgs(text: string): ExportOptions {
         noValue()
         opts.includeReasoning = true
         break
+      case "--no-include-reasoning":
+        noValue()
+        opts.includeReasoning = false
+        break
       case "--no-include-files":
         noValue()
         opts.includeFiles = false
@@ -1530,9 +1534,7 @@ export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: st
   const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
   const redact = opts.redact !== false
 
-  const base = slugify(conv.meta.title) || `session-${conv.meta.id.slice(-8)}`
-  const timestamp = stamp()
-  const file = path.join(cwd, "exports", `${base}-${timestamp}.json`)
+  const file = exportBasePath(opts, cwd, conv.meta) + ".json"
 
   const messages = conv.messages.map((m, msgIdx) => {
     // Filter out reasoning items if includeReasoning is false
@@ -1601,13 +1603,109 @@ export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: st
   return file
 }
 
+/* ------------------------------ JSON/MD path helpers ----------------------------- */
+
+function stripExtension(p: string): string {
+  return p.replace(/\.[^./]+$/, "")
+}
+
+/** Base output path shared by every format: --output is the base (its
+ *  extension is stripped so formats never double-extend), otherwise
+ *  exports/<title>-<timestamp>. */
+function exportBasePath(opts: ExportOptions, cwd: string, meta: SessionMeta): string {
+  if (opts.output) {
+    return stripExtension(path.resolve(cwd || process.cwd(), opts.output))
+  }
+  const dir = path.join(cwd || process.cwd(), "exports")
+  const base = slugify(meta.title) || `session-${meta.id.slice(-8)}`
+  return path.join(dir, `${base}-${stamp()}`)
+}
+
+function hhmm(ts: number): string {
+  const d = new Date(ts)
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+
+function escapeMdInline(s: string): string {
+  return s.replace(/`/g, "\\`")
+}
+
+/** Human-readable Markdown archive. Independent from the HTML renderer: raw
+ *  (already redacted) text is written as-is, reasoning is a blockquote shown
+ *  by default and dropped with --no-include-reasoning. */
+export async function writeMd(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
+  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
+  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+
+  const file = exportBasePath(opts, cwd, conv.meta) + ".md"
+  const lines: string[] = []
+  const modelNote = conv.meta.model ? `${conv.meta.model.providerID}/${conv.meta.model.id}` : "opencode"
+
+  lines.push(`# ${escapeMdInline(conv.meta.title)}`)
+  lines.push("")
+  lines.push(`_Session ${conv.meta.id} · model ${modelNote} · generated ${localTime(Date.now())}_`)
+  lines.push("")
+
+  let turnNo = 0
+  for (const m of conv.messages) {
+    turnNo++
+    const role = m.role === "user" ? "user" : "assistant"
+    lines.push(`## ${turnNo} · ${role} · ${hhmm(m.created)}`)
+    lines.push("")
+    for (const it of m.items) {
+      if (it.kind === "reasoning" && !includeReasoning) continue
+      if (it.kind === "text") {
+        lines.push(it.rawText ?? "")
+        lines.push("")
+      } else if (it.kind === "reasoning") {
+        lines.push("> **Reasoning**")
+        for (const line of (it.rawText ?? "").split("\n")) lines.push(`> ${line}`)
+        lines.push("")
+      } else if (it.kind === "tool") {
+        lines.push(`**Tool \`${escapeMdInline(it.tool)}\`** — ${escapeMdInline(it.status)}`)
+        lines.push("")
+        const shellCmd = toolToShellCommand(it.tool, it.input)
+        const cmdText = shellCmd ?? (it.title ? String(it.title) : it.input.split("\n")[0]?.slice(0, 120) ?? "")
+        lines.push("```bash")
+        lines.push(`$ ${escapeMdInline(cmdText)}`)
+        lines.push("```")
+        lines.push("")
+        if (it.diff) {
+          lines.push("```diff")
+          lines.push(escapeMdInline(it.diff))
+          lines.push("```")
+          lines.push("")
+        } else if (it.output != null && it.output !== "") {
+          lines.push("```text")
+          lines.push(escapeMdInline(it.output))
+          lines.push("```")
+          lines.push("")
+        } else if (it.content != null && it.content !== "") {
+          lines.push("```text")
+          lines.push(escapeMdInline(it.content))
+          lines.push("```")
+          lines.push("")
+        }
+      } else if (it.kind === "annotation") {
+        lines.push(`*${it.text}*`)
+        lines.push("")
+      }
+    }
+  }
+
+  lines.push("")
+  lines.push("---")
+  lines.push(`_Exported by opencode export_html · ${conv.stats.messages} messages · ${conv.stats.tools} tool calls_`)
+
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, lines.join("\n"), "utf-8")
+  return file
+}
+
 /* ------------------------------ 7. tool ---------------------------------- */
 
 function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta): string {
-  if (opts.output) return path.resolve(cwd, opts.output)
-  const dir = path.join(cwd || process.cwd(), "exports")
-  const base = slugify(meta.title) || `session-${meta.id.slice(-8)}`
-  return path.join(dir, `${base}-${stamp()}.html`)
+  return exportBasePath(opts, cwd, meta) + ".html"
 }
 
 /* ----------------- 7. V2 message normalization ---------------------- */
@@ -1811,6 +1909,10 @@ export async function exportCurrentSessionV2(
       files.push(file)
     } else if (format === "json") {
       const file = await writeJson(conversation, opts, cwd)
+      check()
+      files.push(file)
+    } else if (format === "md") {
+      const file = await writeMd(conversation, opts, cwd)
       check()
       files.push(file)
     }

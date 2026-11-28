@@ -64,4 +64,25 @@ describe("export status toasts", () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  test("done toast concatenates filenames when multiple files were exported", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "export-tui-"))
+    const file = path.join(dir, EXPORT_STATUS_FILE)
+    const toasts: Toast[] = []
+    const context = fakeContext(toasts)
+    try {
+      await writeFile(file, JSON.stringify({
+        status: "done",
+        started: 1,
+        file: "/tmp/session-20261128.md",
+        files: ["/tmp/session-20261128.md", "/tmp/session-20261128.html"],
+      }))
+      await checkExportStatus(context, file, "")
+      const last = toasts[toasts.length - 1]
+      expect(last.variant).toBe("success")
+      expect(last.message).toBe("2 files exported: /tmp/session-20261128.md, /tmp/session-20261128.html")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
