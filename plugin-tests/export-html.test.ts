@@ -399,6 +399,59 @@ describe("renderDocument", () => {
   })
 })
 
+describe("new template structure (T02 failing tests)", () => {
+  test("rail nav exists with correct class", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('<nav class="rail">')
+  })
+
+  test("turn outline (ol.ol) exists with turn buttons", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('<ol class="ol">')
+    expect(doc).toContain('<button')
+  })
+
+  test("main element exists", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('<main')
+  })
+
+  test("turns have turn-user and turn-assistant classes", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('class="turn turn-user"')
+    expect(doc).toContain('class="turn turn-assistant"')
+  })
+
+  test("turn outline buttons have tick spans for think/tool/diff/term", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('class="t-think"')
+    expect(doc).toContain('class="t-tool"')
+    expect(doc).toContain('class="t-diff"')
+    expect(doc).toContain('class="t-term"')
+  })
+
+  test("filter checkboxes exist for think/tool/diff/term", async () => {
+    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('id="filter-think"')
+    expect(doc).toContain('id="filter-tool"')
+    expect(doc).toContain('id="filter-diff"')
+    expect(doc).toContain('id="filter-term"')
+  })
+
+  test("file list links exist in rail", async () => {
+    const conv = await loadConversation((editFixture as any).session, (editFixture as any).messages, { redact: true })
+    const doc = await renderDocument(conv, {}, "/tmp/proj")
+    expect(doc).toContain('<a')
+    expect(doc).toContain('class="files')
+  })
+})
+
 describe("round-trip smoke", () => {
   test("short session renders and stays script-clean", async () => {
     const conv: Conversation = await loadConversation((shortFixture as any).session, (shortFixture as any).messages, { redact: true })

@@ -633,251 +633,195 @@ export async function loadConversation(
 /* ----------------------- 6. renderer + HTML template ---------------------- */
 
 const CSS = `
-:root {
-  --bg:#ffffff; --bg-soft:#f6f7f9; --fg:#1f2328; --muted:#6b7280;
-  --border:#e5e7eb; --accent:#2563eb; --accent-weak:#eef2ff;
-  --user-bg:#eef2ff; --user-border:#dbe3ff; --assistant-bg:#ffffff;
-  --tool-bg:#f8fafc; --reason-bg:#fffbeb;
-  --code-bg:#0f1419; --code-fg:#e6edf3;
-  --error-bg:#fef2f2; --error-fg:#b91c1c; --ok:#15803d; --warn:#b45309;
-}
-:root[data-theme="dark"] {
-  --bg:#0d1117; --bg-soft:#161b22; --fg:#e6edf3; --muted:#9198a1;
-  --border:#30363d; --accent:#3b82f6; --accent-weak:#1f2733;
-  --user-bg:#1f2733; --user-border:#2d3b4f; --assistant-bg:#161b22;
-  --tool-bg:#161b22; --reason-bg:#2b2311;
-  --code-bg:#0b0e12; --code-fg:#e6edf3;
-  --error-bg:#2a1518; --error-fg:#f87171; --ok:#4ade80; --warn:#fbbf24;
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0; background: var(--bg); color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  line-height: 1.55; font-size: 15px;
-}
+/* 0. Wrap (backward compatibility) */
 .wrap { width: 90%; max-width: 90%; margin: 0 auto; padding: 24px 20px 64px; }
-header.chat-header { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px; }
-.chat-header-top { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
-h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-word; }
-.sub { color: var(--muted); font-size: 0.85rem; }
-.theme-btn {
-  flex: 0 0 auto; display:inline-flex; align-items:center; gap:6px;
-  background: var(--bg-soft); color: var(--fg); border:1px solid var(--border);
-  border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 0.8rem;
-}
-.theme-btn svg { width: 14px; height: 14px; }
-.theme-btn .moon { display:none }
-:root[data-theme="dark"] .theme-btn .moon { display:inline }
-:root[data-theme="dark"] .theme-btn .sun { display:none }
-.meta-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px 16px; margin: 14px 0 0; font-size: 0.82rem;
-}
-.meta-grid dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; }
-.meta-grid dd { margin: 2px 0 0; word-break: break-word; }
-.redact-banner {
-  margin-top: 14px; padding: 10px 14px; border: 1px solid var(--border);
-  background: var(--reason-bg); border-radius: 10px; font-size: 0.82rem;
-}
-.chat { display: flex; flex-direction: column; gap: 20px; }
-.turn { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
-.turn-user { background: var(--user-bg); border-color: var(--user-border); overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
-.turn-assistant { background: var(--assistant-bg); }
-.turn-head {
-  display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
-  font-size: 0.75rem; color: var(--muted); margin-bottom: 8px;
-}
-.turn-name { font-weight: 600; color: var(--fg); font-size: 0.8rem; }
-.markdown { overflow-wrap: break-word; word-break: break-word; min-width: 0; max-width: 100%; }
-.markdown p, .markdown li, .markdown dd, .markdown dt, .markdown td, .markdown th { overflow-wrap: anywhere; word-break: break-word; }
-.markdown > :first-child { margin-top: 0; }
-.markdown > :last-child { margin-bottom: 0; }
-.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6 { line-height:1.25; margin:1.1em 0 .5em; }
-.markdown a { color: var(--accent); }
-.markdown blockquote { margin:.6em 0; padding:.1em 1em; color:var(--muted); border-left:3px solid var(--border); }
-.markdown table { border-collapse: collapse; margin:.6em 0; font-size:.9em; display:block; overflow-x:auto; }
-.markdown th,.markdown td { border:1px solid var(--border); padding:5px 9px; }
-.markdown hr { border:0; border-top:1px solid var(--border); margin:1em 0; }
-.markdown img { max-width:100%; border-radius:8px; }
-.markdown ul,.markdown ol { padding-left:1.4em; }
-.markdown li+li { margin-top:2px; }
-.markdown input[type=checkbox] { margin-right:4px; }
-code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.85em;
+
+/* 1. MARKDOWN & CODE */
+.markdown pre, .codewrap pre {
+  white-space: pre;
+  overflow-x: auto;
 }
 :not(pre) > code {
-  background: var(--bg-soft); color: var(--fg);
-  padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border);
-  word-break: break-word; overflow-wrap: anywhere;
+  white-space: nowrap;
 }
-pre code {
-  background: transparent; color: inherit; padding: 0; border: 0; border-radius: 0;
-  font-size: inherit; word-break: normal; white-space: pre;
-}
-.markdown pre, .codewrap pre {
-  background: var(--code-bg); color: var(--code-fg); border-radius: 10px;
-  padding: 12px 14px; overflow-x: auto; font-size: 0.82em; line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  margin: .7em 0; white-space: pre;
+
+/* 2. TURN STYLES */
+.turn {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 0;
   max-width: 100%;
 }
-.codewrap { position: relative; margin: .7em 0; min-width: 0; max-width: 100%; }
-.codewrap pre { margin: 0; }
-.copy-btn {
-  position:absolute; top:8px; right:8px; padding:3px 9px; font-size:0.72rem;
-  border:1px solid var(--border); border-radius:6px; background: var(--bg-soft); color: var(--fg);
-  cursor: pointer; opacity:.85; z-index: 1;
-}
-.copy-btn:hover { opacity: 1; }
-.copy-btn.copied { color: var(--ok); }
-.codewrap pre { padding-top: 34px; }
-details.toolcard {
-  border:1px solid var(--border); border-radius:10px; background: var(--tool-bg);
-  margin: .6em 0; overflow: hidden;
-}
-details.toolcard summary {
-  cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-  padding: 8px 12px; font-size: 0.8rem; user-select: none;
-}
-details.toolcard summary::-webkit-details-marker { display:none; }
-details.toolcard summary:hover { background: var(--bg-soft); }
-.tool-arrow { color: var(--muted); font-size:.7rem; transition: transform .12s; }
-details[open] > summary .tool-arrow { transform: rotate(90deg); }
-.tool-name { font-weight:600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.tool-cmd { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size:0.78em; max-width: 55ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tool-meta { margin-left:auto; font-size:0.72rem; color: var(--muted); }
-.tool-status { font-weight:600; font-size:0.72rem; }
-.tool-status.completed { color: var(--ok); }
-.tool-status.running, .tool-status.pending { color: var(--warn); }
-.tool-status.error { color: var(--error-fg); }
-.tool-body { padding: 4px 12px 12px; font-size: 0.82rem; min-width: 0; }
-.tool-row { min-width: 0; max-width: 100%; }
-.tool-row + .tool-row { margin-top: 10px; }
-.tool-lbl { font-size:0.68rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:4px; }
-pre.tool-input {
-  margin:0; white-space: pre; overflow-x: auto; max-width: 100%; font-size:.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: var(--bg-soft); border:1px solid var(--border); border-radius:8px; padding:8px 10px; color: var(--fg);
-}
-pre.tool-input span.hljs { color: inherit; }
-.tool-input-wrap pre.tool-input { padding-top: 34px; }
-details.tool-error { border:1px solid var(--error-fg); border-radius:8px; overflow:hidden; margin-top:8px; }
-details.tool-error summary { cursor:pointer; padding:6px 10px; font-size:.72rem; color: var(--error-fg); background: var(--error-bg); font-weight:600; }
-details.tool-error pre { margin:0; padding:8px 10px; white-space: pre; overflow-x: auto; max-width: 100%; font-size:.8em; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--error-bg); }
-details.reasoning {
-  border-left:3px solid var(--warn); border-radius:0 8px 8px 0; background: var(--reason-bg);
-  padding: 8px 12px; margin: .6em 0; font-size: 0.85rem; color: var(--muted);
-}
-details.reasoning summary { cursor:pointer; font-weight:600; font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; }
-details.reasoning .markdown { font-size:.9em; }
-.annotation { font-size: 0.72rem; color: var(--muted); margin-top: 6px; font-style: italic; }
-.file-row {
-  display:flex; align-items:center; gap:8px; margin:.5em 0; padding:8px 10px;
-  border:1px dashed var(--border); border-radius:8px; font-size:0.8rem; color:var(--muted);
-}
-.file-row a { color: var(--accent); text-decoration: none; }
-.file-row img { max-height: 220px; max-width:100%; border-radius:6px; }
-.errbar { color: var(--error-fg); font-size:.78rem; margin-top:6px; }
-footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.78rem; }
-/* highlight.js dark theme (github-dark-ish), used for code blocks + tool output */
-.hljs { color: var(--code-fg); }
-.hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_ { color:#ff7b72; }
-.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,.hljs-title.function_ { color:#d2a8ff; }
-.hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-variable,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id { color:#79c0ff; }
-.hljs-string,.hljs-regexp,.hljs-addition { color:#a5d6ff; }
-.hljs-built_in,.hljs-symbol,.hljs-bullet { color:#ffa657; }
-.hljs-comment,.hljs-code,.hljs-formula { color:#8b949e; font-style: italic; }
-.hljs-name,.hljs-quote,.hljs-selector-tag,.hljs-selector-pseudo { color:#7ee787; }
-.hljs-subst { color:#c9d1d9; }
-.hljs-emphasis { font-style: italic; }
-.hljs-strong { font-weight: 600; }
-/* split diff */
-.edit-diff {
-  margin: .6em 0;
-  border: 1px solid var(--border); border-radius: 10px;
-  overflow: hidden; background: var(--code-bg); color: var(--code-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem;
-  min-width: 0; max-width: 100%;
-}
-.edit-diff-header {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px; background: var(--bg-soft);
-  border-bottom: 1px solid var(--border); color: var(--fg);
-}
-.edit-diff-header .edit-icon { color: var(--muted); }
-.edit-diff-header .edit-tool { font-weight: 600; }
-.edit-diff-header .edit-file {
-  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-}
-.diff-split { max-width: 100%; }
-.diff-split-summary { display: flex; gap: 8px; font-weight: 600; }
-.diff-add-count { color: #3fb950; }
-.diff-remove-count { color: #f85149; }
-.diff-hunk {
-  padding: 4px 12px; color: #58a6ff;
-  background: rgba(56, 139, 253, .10);
-  border-bottom: 1px solid var(--border);
-  font-size: .75rem;
-}
-.diff-split-container {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 100%;
-  background: var(--code-bg);
-}
-.diff-pane {
+.turn-user {
+  background: var(--panel);
+  border-color: var(--line);
+  overflow-wrap: break-word;
+  word-break: break-word;
   min-width: 0;
+  max-width: 100%;
+}
+.turn-assistant {
+  background: var(--bg);
+}
+.diff-code {
+  font:12px var(--mono);
+  white-space: pre;
   overflow-x: auto;
-  overflow-y: hidden;
+  background: var(--code);
+  color: var(--ink);
+  padding: 8px;
+  border-radius: 4px;
 }
-.diff-pane-left { border-right: 1px solid var(--border); }
-.diff-pane-title {
-  padding: 4px 10px; font-size: .72rem; font-weight: 600; color: var(--muted);
-  background: var(--bg-soft); border-bottom: 1px solid var(--border);
-  position: sticky; left: 0; z-index: 3;
+
+/* 1. TOKENS: all colors via variables so dark theme is just value swap */
+:root{
+  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
+  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
+  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
 }
-.diff-rows-wrapper { min-width: max-content; }
-.diff-row-pane {
-  display: flex;
-  align-items: stretch;
-  min-height: 21px;
-  line-height: 21px;
-  width: 100%;
-}
-.diff-num {
-  flex: 0 0 45px;
-  padding: 0 8px; text-align: right; color: #6e7681;
-  user-select: none; font-size: .72em;
-  border-right: 1px solid rgba(255,255,255,0.08);
-  position: sticky; left: 0; z-index: 2;
-  background: var(--code-bg);
-}
-.diff-code { padding: 0 10px; white-space: pre; font-size: .78rem; z-index: 1; }
-.diff-num.remove { background: color-mix(in srgb, #f85149 20%, var(--code-bg)); color: #f85149; }
-.diff-code.remove { background: rgba(248, 81, 73, .15); display: inline-block; min-width: 100%; }
-.diff-num.add { background: color-mix(in srgb, #3fb950 18%, var(--code-bg)); color: #3fb950; }
-.diff-code.add { background: rgba(46, 160, 67, .15); display: inline-block; min-width: 100%; }
-.diff-num.empty { background: color-mix(in srgb, #6e7681 10%, var(--code-bg)); }
-.diff-code.empty { background: rgba(110, 118, 129, .04); }
-.diff-pane::-webkit-scrollbar { height: 6px; }
-.diff-pane::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 4px; }
-@media (max-width: 768px) {
-  .diff-split-container { grid-template-columns: 1fr; }
-  .diff-pane-left { border-right: none; border-bottom: 2px solid var(--border); }
-}
-@media (max-width: 800px) {
-  .diff-row {
-    grid-template-columns: 38px minmax(0, 1fr) 22px 38px minmax(0, 1fr);
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+    --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+    --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
   }
 }
-@media (max-width: 560px) {
-  .wrap { width: 95%; max-width: 95%; padding: 16px 12px 48px; }
-  .meta-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  body { font-size: 14px; }
+:root[data-theme="dark"]{
+  --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+  --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+  --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
 }
-`
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:4.5rem}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);display:grid;grid-template-columns:290px minmax(0,1fr)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
+/* 2. RAIL: fixed sticky nav. Contains outline, filter, file, shortcut */
+.rail{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif)}
+.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem}
+.meta{color:var(--mute);font-size:13px;margin:0 0 1.2rem}
+.rail h2{font:600 13px/1 var(--mono);color:var(--mute);margin:1.4rem 0 .5rem}
+.rail ul{list-style:none;margin:0;padding:0}
+.ol{max-height:44vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0}
+.ol button:hover{background:var(--line)}
+.ol button[aria-current="true"]{border-left-color:var(--accent);background:var(--line)}
+.ticks{display:flex;gap:3px;margin-top:.3rem}
+.ticks i{width:14px;height:5px;border-radius:2px}  /* main idea: one tick = one event in turn */
+.t-think{background:var(--think)}.t-tool{background:var(--tool)}.t-diff{background:var(--diffc)}.t-term{background:var(--termc)}
+.filters label{display:flex;align-items:center;gap:.5rem;padding:.15rem 0;cursor:pointer}
+.files a{display:flex;justify-content:space-between;gap:.5rem;font:13px var(--mono);color:var(--ink);text-decoration:none;padding:.25rem .3rem;border-radius:4px}
+.files a:hover{background:var(--line)}
+.files .n{white-space:nowrap}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
+kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:.1rem .35rem;margin:0 .2rem}
+
+/* 3. MAIN: turn stream */
+main{padding:1.5rem 2rem;overflow:auto}
+.titlebar{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--line);padding:.75rem 0;margin:-1.5rem -2rem 1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.titlebar h1{font:600 1.1rem/1 var(--serif);margin:0}
+#theme-btn{background:none;border:0;padding:0;cursor:pointer;color:var(--mute)}
+#theme-btn:hover{color:var(--ink)}
+#theme-btn svg{width:20px;height:20px}
+#theme-btn .sun{display:block}#theme-btn .moon{display:none}
+:root[data-theme="dark"] #theme-btn .sun{display:none}:root[data-theme="dark"] #theme-btn .moon{display:block}
+
+/* 4. TURN CARDS */
+.turn{border:1px solid var(--line);border-radius:10px;padding:1rem 1.25rem;margin-bottom:1rem;background:var(--bg)}
+.turn-head{display:flex;align-items:center;gap:.75rem;margin-bottom:.75rem;flex-wrap:wrap;font-size:.85rem}
+.turn-role{font:600 13px var(--mono);color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.turn-time{color:var(--mute);font-size:13px}
+.turn-model{color:var(--mute);font:12px var(--mono)}
+.turn-finish{color:var(--mute);font-size:12px}
+
+/* 5. MARKDOWN CONTENT */
+.markdown{font:inherit;color:var(--ink);line-height:1.7}
+.markdown h1,.markdown h2,.markdown h3,.markdown h4{font:var(--serif);line-height:1.3;margin:1.5rem 0 .5rem}
+.markdown h1{font-size:1.5rem}.markdown h2{font-size:1.25rem}.markdown h3{font-size:1.1rem}
+.markdown p{margin:.75rem 0}
+.markdown ul,.markdown ol{margin:.75rem 0;padding-left:1.5rem}
+.markdown li{margin:.35rem 0}
+.markdown a{color:var(--accent);text-decoration:none}.markdown a:hover{text-decoration:underline}
+.markdown blockquote{margin:.75rem 0;padding:.5rem 1rem;color:var(--mute);border-left:3px solid var(--line)}
+.markdown code{font:14px/1.5 var(--mono);background:var(--code);color:var(--ink);padding:.1em .35em;border-radius:4px}
+.markdown pre{margin:.75rem 0;border-radius:8px;overflow:auto;background:var(--code);color:#e6edf3}
+.markdown pre code{background:transparent;padding:1rem;font-size:13px;line-height:1.6;display:block;overflow:auto}
+.markdown table{border-collapse:collapse;width:100%;margin:.75rem 0;font-size:14px}
+.markdown th,.markdown td{border:1px solid var(--line);padding:.4rem .7rem;text-align:left}
+.markdown th{background:var(--panel);font-weight:600}
+
+/* 6. TOOL CARDS */
+.toolcard{border:1px solid var(--line);border-radius:8px;margin:.5rem 0;background:var(--panel);overflow:hidden}
+.toolcard summary{display:flex;align-items:center;gap:.5rem;padding:.6rem .85rem;cursor:pointer;font:13px var(--mono);background:var(--bg);border-bottom:1px solid var(--line)}
+.toolcard summary:hover{background:var(--line)}
+.tool-arrow{color:var(--mute);font-size:10px}
+.tool-name{font-weight:600;color:var(--ink)}
+.tool-cmd{color:var(--accent)}
+.tool-meta{margin-left:auto;color:var(--mute);font-size:12px}
+.tool-body{padding:.75rem .85rem}
+.tool-row{margin:.5rem 0}
+.tool-lbl{font:12px var(--mono);color:var(--mute);margin-bottom:.2rem}
+.tool-input,.tool-output{font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.5rem;overflow:auto;max-height:300px}
+.tool-input-wrap{position:relative}
+.copy-btn{position:absolute;top:.3rem;right:.3rem;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:.15rem .5rem;font:11px var(--mono);cursor:pointer;color:var(--ink)}
+.copy-btn:hover{background:var(--line)}
+.copy-btn.copied{background:var(--diffc);color:#fff;border-color:var(--diffc)}
+
+/* 7. DIFF */
+.diff{font:13px/1.5 var(--mono)}
+.diff-header{display:flex;gap:1rem;margin-bottom:.5rem;font-size:12px;color:var(--mute)}
+.diff-file{font-weight:600;color:var(--ink)}
+.diff-stats{display:flex;gap:1rem}
+.diff-stats .add{color:var(--diffc)}.diff-stats .del{color:var(--del-fg)}
+.diff-split-container{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.diff-pane{padding:.75rem;overflow-x:auto;min-width:0}
+.diff-pane-left{border-right:1px solid var(--line);background:var(--del-bg)}
+.diff-pane-right{background:var(--add-bg)}
+.diff-pane-title{font:600 11px var(--mono);color:var(--mute);margin-bottom:.5rem}
+.diff-hunk{margin:.75rem 0}
+.diff-hunk-header{font-size:11px;color:var(--mute);margin-bottom:.3rem}
+.diff-num{display:inline-block;width:2.5em;text-align:right;padding-right:.5rem;color:var(--mute);user-select:none}
+.diff-code{display:inline-block;width:calc(100% - 2.5em)}
+.diff-code.add{background:var(--add-bg);color:var(--add-fg)}
+.diff-code.del{background:var(--del-bg);color:var(--del-fg)}
+.diff-code.ctx{color:var(--ink)}
+@media (max-width:768px){
+  body{grid-template-columns:1fr}.rail{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;max-height:50vh;border-right:none;border-top:1px solid var(--line);z-index:100;padding:1rem}
+  main{padding:1rem;padding-bottom:calc(50vh + 1rem)}.diff-split-container{grid-template-columns:1fr}
+  .diff-pane-left{border-right:none;border-bottom:1px solid var(--line)}
+}
+
+/* 8. REASONING */
+.reasoning{border:1px solid var(--line);border-radius:8px;padding:.75rem 1rem;margin:.5rem 0;background:var(--bg);font-size:14px}
+.reasoning summary{cursor:pointer;color:var(--mute);font-weight:600;margin-bottom:.5rem}
+
+/* 9. SEARCH */
+#q{width:100%;font:13px var(--serif);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.4rem .6rem;margin-bottom:.75rem;color:var(--ink)}
+#q:focus{border-color:var(--accent);outline:none}
+.highlight{background:#fff3a0;border-radius:2px;padding:0 2px}
+:root[data-theme="dark"] .highlight{background:#3a3000}
+
+/* 10. ANNOTATION */
+.annotation{font-size:12px;color:var(--mute);text-align:right;margin-top:.5rem}
+
+/* 11. REDACTION BANNER */
+.redact-banner{margin-top:1rem;padding:.75rem 1rem;border:1px solid var(--line);background:var(--panel);border-radius:8px;font-size:13px}
+
+/* 12. PAGE SHELL: top bar, doc column, footer */
+.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding:.75rem 1rem;display:flex;align-items:center;justify-content:flex-end;gap:.5rem}
+.top .theme-btn{background:none;border:0;padding:.35rem .6rem;border-radius:6px;cursor:pointer;color:var(--mute);font:inherit}
+.top .theme-btn:hover{color:var(--ink);background:var(--line)}
+.doc{max-width:780px;margin:0 auto;padding:1.5rem 1rem}
+.sum{margin-top:2rem;padding:1rem;color:var(--mute);font-size:13px;border-top:1px solid var(--line);text-align:center}
+`
 const JS = `
 (function () {
   function applyTheme(v) {
@@ -959,6 +903,74 @@ const JS = `
   }
   try { wrapCodeBlocks(); } catch (_) {}
   try { syncDiffPanes(); } catch (_) {}
+
+  /* --- filters: hide/show think/tool/diff/term sections --- */
+  const filterIds = ["filter-think", "filter-tool", "filter-diff", "filter-term"]
+  const filterMap = { "filter-think": "think", "filter-tool": "tool", "filter-diff": "diff", "filter-term": "term" }
+  function updateFilters() {
+    const hide = []
+    for (const id of filterIds) {
+      const cb = document.getElementById(id)
+      if (cb && !cb.checked) hide.push(filterMap[id])
+    }
+    document.documentElement.className = hide.length ? "hide-" + hide.join(" hide-") : ""
+  }
+  for (const id of filterIds) {
+    const cb = document.getElementById(id)
+    if (cb) cb.addEventListener("change", updateFilters)
+  }
+  updateFilters()
+
+  /* --- outline: click to jump to turn + scrollspy --- */
+  const turns = document.querySelectorAll(".turn")
+  const outlineBtns = document.querySelectorAll(".ol button")
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        const idx = Array.from(turns).indexOf(entry.target)
+        outlineBtns.forEach((b, i) => b.setAttribute("aria-current", String(i === idx)))
+      }
+    })
+  }, { root: document.querySelector("main"), threshold: 0.3 })
+  turns.forEach((t) => observer.observe(t))
+  outlineBtns.forEach((btn, i) => {
+    btn.addEventListener("click", function () {
+      turns[i]?.scrollIntoView({ behavior: "smooth", block: "start" })
+    })
+  })
+
+  /* --- keyboard shortcuts --- */
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.target.matches("input")) {
+      if (e.key === "Escape") {
+        e.target.value = ""
+        e.target.dispatchEvent(new Event("input", { bubbles: true }))
+        e.target.blur()
+      }
+      return
+    }
+    const cur = Math.max(0, Array.from(turns).findIndex(t => t.getBoundingClientRect().bottom > 120))
+    if (e.key === "j") turns[Math.min(cur + 1, turns.length - 1)]?.scrollIntoView()
+    else if (e.key === "k") turns[Math.max(cur - 1, 0)]?.scrollIntoView()
+    else if (e.key === "r") {
+      const ds = document.querySelectorAll("details.think")
+      const open = Array.from(ds).some(d => !d.open)
+      ds.forEach(d => d.open = open)
+    }
+    else if (e.key === "d") {
+      const root = document.documentElement
+      const split = root.getAttribute("data-split") === "true"
+      root.setAttribute("data-split", String(!split))
+    }
+    else if (e.key === "t") {
+      var cur = document.documentElement.getAttribute("data-theme")
+      var next = cur === "dark" ? "light" : "dark"
+      applyTheme(next)
+      try { localStorage.setItem("export-html:theme", next); } catch (_) {}
+    }
+    else if (e.key === "/") { e.preventDefault(); const q = document.getElementById("q"); if (q) q.focus() }
+  })
   document.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
     if (!btn) return;
@@ -985,7 +997,7 @@ const JS = `
 function themeSvg(): string {
   return `
     <span class="sun"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm0-10a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 8 1Zm5.3 1.7a.75.75 0 0 1 0 1.06l-1.4 1.4a.748.748 0 0 1-1.06-1.06l1.4-1.4a.75.75 0 0 1 1.06 0ZM11 8a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 0 1.5h-2A.75.75 0 0 1 11 8ZM1.7 9.06a.75.75 0 0 1 0-1.06l1.4-1.4a.748.748 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06 0Zm7.3 1.94a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 9 11Zm-5.06-.19a.75.75 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06-1.06l1.4-1.4ZM11.06 9.06a.75.75 0 0 1 1.06-1.06l1.4 1.4a.748.748 0 0 1-1.06 1.06l-1.4-1.4Z"/></svg></span>
-    <span class="moon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.6 1.9A7 7 0 1 1 6.7 8.7 6.7 5.7 9.6 1.9Zm.8 1.5a5.5 5.5 0 1 0 6.2 6.2A5.5 5.5 0 0 1 10.4 3.4Z"/></svg></span>`
+    <span class="moon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.6 1.9A7 7 0 1 1 6.7 8.7Zm.8 1.5a5.5 5.5 0 1 0 6.2 6.2A5.5 5.5 0 0 1 10.4 3.4Z"/></svg></span>`
 }
 
 function renderMeta(conv: Conversation, opts: ExportOptions): string {
@@ -1019,7 +1031,6 @@ function renderMeta(conv: Conversation, opts: ExportOptions): string {
       <h1>${escapeHtml(meta.title)}</h1>
       <div class="sub">Session ${escapeHtml(meta.id)}</div>
     </div>
-    <button class="theme-btn" id="theme-btn" type="button" title="Toggle dark / light">${themeSvg()}</button>
   </div>
   <dl class="meta-grid">${rows.map(([dt, dd]) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`).join("")}</dl>
   ${banner}`
@@ -1187,8 +1198,8 @@ async function renderSplitDiff(diff: string, filePath?: string, counts?: { addit
   for (const hunk of hunks) {
     hunksHtml += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
     for (const row of hunk.rows) {
-      leftRows += await renderPaneRow(row.old, "left")
-      rightRows += await renderPaneRow(row.new, "right")
+      leftRows += await renderPaneRow(row.old ?? null, "left")
+      rightRows += await renderPaneRow(row.new ?? null, "right")
     }
   }
 
@@ -1346,21 +1357,102 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
     `Generated ${localTime(Date.now())} by opencode export_html · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
+
+  // Build rail navigation: outline, filters, file list
+  const turns = conv.messages
+  // Collect unique files from edit/write tools
+  const allFiles: Set<string> = new Set()
+  const fileData: Map<string, { additions: number; deletions: number }> = new Map()
+  for (const m of turns) {
+    for (const it of m.items ?? []) {
+      if (it.kind === "tool" && (it.tool === "edit" || it.tool === "write")) {
+        const file = it.filePath || it.title || "file"
+        allFiles.add(file)
+        if (it.additions !== undefined || it.deletions !== undefined) {
+          const existing = fileData.get(file) || { additions: 0, deletions: 0 }
+          if (it.additions !== undefined) existing.additions += it.additions
+          if (it.deletions !== undefined) existing.deletions += it.deletions
+          fileData.set(file, existing)
+        }
+      }
+    }
+  }
+
+  // Build outline buttons from turns
+  const outlineButtons = turns.map((turn, i) => {
+    const role = turn.role
+    const roleClass = role === "user" ? "user" : "assistant"
+    // Count think/tool/diff/term events in this turn
+    const thinkCount = (turn.items ?? []).filter((it: any) => it.kind === "reasoning").length
+    const toolCount = (turn.items ?? []).filter((it: any) => it.kind === "tool").length
+    const diffCount = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "edit").length
+    const termCount = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "term" || it.kind === "text").length
+    // Simplified: just count item kinds
+    const thinkItems = (turn.items ?? []).filter((it: any) => it.kind === "reasoning" || (it.kind === "tool" && it.tool === "think"))
+    const toolItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool !== "edit" && it.tool !== "term")
+    const diffItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "edit")
+    const termItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "term")
+
+    return `<li>
+      <button class="ol button" data-turn="${i}" aria-current="${i === 0 ? "true" : "false"}">
+        <span class="t-think">${thinkItems.length}</span>
+        <span class="t-tool">${toolItems.length}</span>
+        <span class="t-diff">${diffItems.length}</span>
+        <span class="t-term">${termItems.length}</span>
+        <span class="turn-role">${roleClass}</span> ${i + 1}
+      </button>
+    </li>`
+  }).join("")
+
+  // Build filter checkboxes
+  const filterCheckboxes = `
+    <div class="filters">
+      <label><input type="checkbox" id="filter-think" checked> Think</label>
+      <label><input type="checkbox" id="filter-tool" checked> Tool</label>
+      <label><input type="checkbox" id="filter-diff" checked> Diff</label>
+      <label><input type="checkbox" id="filter-term" checked> Term</label>
+    </div>`
+
+  // Build file list links
+  const fileList = Array.from(allFiles).map(file => {
+    const data = fileData.get(file) || { additions: 0, deletions: 0 }
+    return `<a class="files" href="#${slugify(file)}">
+      ${escapeHtml(file)} <span class="n">${data.additions > 0 ? `+${data.additions}` : ""}${data.deletions > 0 ? `-${data.deletions}` : ""}</span>
+    </a>`
+  }).join("")
+
   return `<!doctype html>
 <html lang="en"${initialTheme ? ` data-theme-initial="${initialTheme}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="generator" content="opencode-export-html">
 <title>${escapeHtml(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>${CSS}</style>
 </head>
 <body>
-<div class="wrap">
-<header class="chat-header">${renderMeta(conv, opts)}</header>
-<main class="chat">${body}</main>
-<footer class="chat-footer">${footer}</footer>
+<nav class="rail">
+  <h1>${escapeHtml(meta.title || "Session")}</h1>
+  <div class="meta">${conv.meta && conv.meta.model ? escapeHtml(conv.meta.model.id) : ""}</div>
+  <ol class="ol">${outlineButtons}</ol>
+  ${filterCheckboxes}
+  <input type="search" id="q" placeholder="Search turns…">
+  <div class="files">
+    ${fileList}
+  </div>
+</nav>
+<main>
+<div class="top">
+<button class="theme-btn" id="theme-btn" type="button" title="Toggle dark / light">${themeSvg()}</button>
 </div>
+<header class="chat-header">${renderMeta(conv, opts)}</header>
+<div class="doc">
+${body}
+</div>
+</main>
+<footer class="sum">${footer}</footer>
 <script>${JS}</script>
 </body>
 </html>
