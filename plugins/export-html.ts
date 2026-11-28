@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import * as path from "node:path"
-import { promises as fs } from "node:fs"
+import { promises as fs, statSync } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
@@ -28,6 +28,7 @@ export type ExportOptions = {
   redact?: boolean
   title?: string
   open?: boolean
+  format?: string
 }
 
 type SessionMeta = {
@@ -60,11 +61,14 @@ type ToolRender = {
   content?: string
   additions?: number
   deletions?: number
+  rawInput?: string
+  rawOutput?: string
+  rawDiff?: string
 }
 
 type ItemRender =
-  | { kind: "text"; role: string; html: string }
-  | { kind: "reasoning"; html: string }
+  | { kind: "text"; role: string; html: string; rawText?: string }
+  | { kind: "reasoning"; html: string; rawText?: string }
   | ToolRender
   | { kind: "file"; mime?: string; filename?: string; dataUri?: string; url?: string }
   | { kind: "annotation"; text: string }
@@ -191,6 +195,18 @@ export function parseExportArgs(text: string): ExportOptions {
       case "--title":
         opts.title = readValue()
         break
+      case "--format": {
+        const value = readValue()
+        const formats = value.split(",").map(f => f.trim()).filter(Boolean)
+        const validFormats = ["json", "md", "html"]
+        for (const f of formats) {
+          if (!validFormats.includes(f)) {
+            throw new Error(`Invalid format: ${f}. Valid formats: ${validFormats.join(", ")}`)
+          }
+        }
+        opts.format = formats.join(",")
+        break
+      }
       default:
         throw new Error(`Unknown option: ${name}`)
     }
@@ -533,8 +549,11 @@ export async function loadConversation(
         }
 
         let outputText: string | undefined
-        if (status === "error") outputText = rawText(st.error)
-        else if (st.output != null) outputText = rawText(st.output)
+        if (status === "error") {
+          outputText = rawText(st.error)
+        } else if (st.output != null) {
+          outputText = rawText(st.output)
+        }
         if (outputText !== undefined) {
           const redOut = redact ? applyRedaction(outputText, "tool") : { text: outputText, count: 0 }
           redactions += redOut.count
@@ -563,12 +582,15 @@ export async function loadConversation(
           title: st.title,
           status,
           input: redInput.text,
+          rawInput: redInput.text,
           output: outputText,
+          rawOutput: outputText,
           error: status === "error" ? outputText : undefined,
           start: st.time?.start,
           end: st.time?.end,
           attachments,
           diff: diffText,
+          rawDiff: diffText,
           filePath,
           content: contentText,
           additions,
@@ -577,9 +599,10 @@ export async function loadConversation(
       } else if (t === "reasoning") {
         statReasoning++
         if (opts.includeReasoning) {
-          const rt = redact ? applyRedaction(rawText(part.text), "all") : { text: rawText(part.text), count: 0 }
+          const rawReasoningText = rawText(part.text)
+          const rt = redact ? applyRedaction(rawReasoningText, "all") : { text: rawReasoningText, count: 0 }
           redactions += rt.count
-          items.push({ kind: "reasoning", html: await markdownToHtml(rt.text) })
+          items.push({ kind: "reasoning", html: await markdownToHtml(rt.text), rawText: rt.text })
         }
       } else if (t === "file" || t === "image") {
         items.push({
@@ -595,7 +618,7 @@ export async function loadConversation(
         if (isExportHtmlPrompt(ttRaw, info.role)) continue
         const tt = redact ? applyRedaction(ttRaw, "all") : { text: ttRaw, count: 0 }
         redactions += tt.count
-        items.push({ kind: "text", role: info.role || "assistant", html: await markdownToHtml(tt.text) })
+        items.push({ kind: "text", role: info.role || "assistant", html: await markdownToHtml(tt.text), rawText: tt.text })
       } else if (t === "step-finish") {
         if (isExportTurn) continue
         const tk = part.tokens ?? {}
@@ -1459,6 +1482,125 @@ ${body}
 `
 }
 
+/* ---------------------------- JSON/MD Writers ----------------------------- */
+
+interface JsonExport {
+  schemaVersion: number
+  source: string
+  meta: SessionMeta
+  stats: Conversation["stats"]
+  messages: Array<{
+    role: string
+    providerID?: string
+    modelID?: string
+    created: number
+    completed?: number
+    finish?: string
+    error?: string
+    items: Array<{
+      id: string
+      kind: string
+      text?: string
+      html?: string
+      tool?: string
+      title?: string
+      status?: string
+      command?: string
+      input?: string
+      output?: string
+      diff?: string
+      filePath?: string
+      additions?: number
+      deletions?: number
+      mime?: string
+      filename?: string
+      dataUri?: string
+      url?: string
+      annotations?: string
+    }>
+  }>
+}
+
+function generateId(): string {
+  return Math.random().toString(36).slice(2, 10)
+}
+
+export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
+  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
+  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+  const redact = opts.redact !== false
+
+  const base = slugify(conv.meta.title) || `session-${conv.meta.id.slice(-8)}`
+  const timestamp = stamp()
+  const file = path.join(cwd, "exports", `${base}-${timestamp}.json`)
+
+  const messages = conv.messages.map((m, msgIdx) => {
+    // Filter out reasoning items if includeReasoning is false
+    const filteredItems = includeReasoning
+      ? m.items
+      : m.items.filter(it => it.kind !== "reasoning")
+
+    const items = filteredItems.map((it, itemIdx) => {
+      const baseItem: any = {
+        id: `${msgIdx}-${itemIdx}`,
+        kind: it.kind,
+      }
+
+      if (it.kind === "text") {
+        baseItem.text = it.rawText
+        baseItem.html = it.html
+      } else if (it.kind === "reasoning") {
+        baseItem.text = it.rawText
+        baseItem.html = it.html
+      } else if (it.kind === "tool") {
+        baseItem.tool = it.tool
+        baseItem.title = it.title
+        baseItem.status = it.status
+        baseItem.command = it.rawInput
+        baseItem.input = it.rawInput
+        baseItem.output = it.rawOutput
+        baseItem.diff = it.rawDiff
+        baseItem.filePath = it.filePath
+        baseItem.additions = it.additions
+        baseItem.deletions = it.deletions
+      } else if (it.kind === "file") {
+        baseItem.mime = it.mime
+        baseItem.filename = it.filename
+        baseItem.dataUri = it.dataUri
+        baseItem.url = it.url
+      } else if (it.kind === "annotation") {
+        baseItem.annotations = it.text
+      }
+
+      return baseItem
+    })
+
+    return {
+      role: m.role,
+      providerID: m.providerID,
+      modelID: m.modelID,
+      created: m.created,
+      completed: m.completed,
+      finish: m.finish,
+      error: m.error,
+      items,
+    }
+  })
+
+  const json: JsonExport = {
+    schemaVersion: 1,
+    source: "opencode-export-html",
+    meta: conv.meta,
+    stats: conv.stats,
+    messages,
+  }
+
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, JSON.stringify(json, null, 2), "utf-8")
+
+  return file
+}
+
 /* ------------------------------ 7. tool ---------------------------------- */
 
 function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta): string {
@@ -1635,7 +1777,7 @@ export async function exportCurrentSessionV2(
   opts: ExportOptions,
   signal?: AbortSignal,
   fullHistory?: (sessionID: string) => Promise<any[]>,
-): Promise<{ file: string; htmlSize: number; conversation: Conversation }> {
+): Promise<{ files: string[]; conversation: Conversation }> {
   const check = () => {
     if (signal?.aborted) throw new DOMException("Export aborted", "AbortError")
   }
@@ -1648,24 +1790,43 @@ export async function exportCurrentSessionV2(
   const cwd = ctx.location?.directory || process.cwd()
   const sessionForMeta = { ...(session ?? {}), id: session?.id ?? sessionID, directory: session?.directory ?? cwd }
   check()
-  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), opts, signal)
+  
+  // Default includeReasoning to true for json/md formats
+  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
+  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+  const optsWithReasoning = { ...opts, includeReasoning }
+  
+  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), optsWithReasoning, signal)
   check()
-  const html = await renderDocument(conversation, opts, cwd)
-  check()
-  const file = resolveOutput(opts, cwd, conversation.meta)
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, html, "utf-8")
-  return { file, htmlSize: Buffer.byteLength(html), conversation }
+  
+  const files: string[] = []
+  
+  for (const format of formats) {
+    if (format === "html") {
+      const html = await renderDocument(conversation, opts, cwd)
+      check()
+      const file = resolveOutput(opts, cwd, conversation.meta)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, html, "utf-8")
+      files.push(file)
+    } else if (format === "json") {
+      const file = await writeJson(conversation, opts, cwd)
+      check()
+      files.push(file)
+    }
+  }
+  
+  return { files, conversation }
 }
 
 const EXPORT_STATUS_FILE = ".export-session.json"
 
 type ExportStatus =
   | { status: "running"; started: number }
-  | { status: "done"; started: number; file: string; messages?: number; tools?: number }
+  | { status: "done"; started: number; file?: string; files: string[]; messages?: number; tools?: number }
   | { status: "error"; started: number; message: string }
 
-async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
+export async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
   try {
     const directory = path.join(cwd, "exports")
     await fs.mkdir(directory, { recursive: true })
@@ -1698,6 +1859,7 @@ export default Plugin.define({
             includeFiles: { type: "boolean", description: "Embed local file/image attachments as data URIs (default true)" },
             redact: { type: "boolean", description: "Redact obvious secrets (API keys, tokens, {env:VAR} refs); default true" },
             title: { type: "string", description: "Override the title shown in the report header" },
+            format: { type: "string", description: "Comma-separated export formats: json,md,html (default: html)" },
           },
           additionalProperties: false,
         },
@@ -1710,19 +1872,23 @@ export default Plugin.define({
             includeFiles: args.includeFiles,
             redact: args.redact,
             title: args.title,
+            format: args.format,
           }
-          const { file, htmlSize, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
+          const { files, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
           const s = conversation.stats
-          const rel = file.startsWith(directory) ? file.slice(directory.length) : file
+          const totalSize = files.reduce((sum, f) => {
+            try { return sum + statSync(f).size } catch { return sum }
+          }, 0)
+          const rel = files.map(f => f.startsWith(directory) ? f.slice(directory.length) : f).join("\n")
           const text =
-            `Exported conversation "${conversation.meta.title}" to:\n${file}\n\n` +
-            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors · ${(htmlSize / 1024).toFixed(1)} KiB` +
+            `Exported conversation "${conversation.meta.title}" to:\n${files.join("\n")}\n\n` +
+            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors · ${(totalSize / 1024).toFixed(1)} KiB` +
             (s.reasoning ? ` · ${s.reasoning} reasoning block(s)` : "") +
             (s.redactions > 0 ? ` · ${s.redactions} value(s) redacted` : "") +
-            `\n\nOpen it with \`open "${rel}"\``
+            `\n\nOpen it with \`open "${files[0]}"\``
           return {
             content: text,
-            metadata: { file, size: htmlSize, messages: s.messages, tools: s.tools, errors: s.errors, redactions: s.redactions },
+            metadata: { files, size: totalSize, messages: s.messages, tools: s.tools, errors: s.errors, redactions: s.redactions },
           }
         },
       })
@@ -1739,15 +1905,16 @@ export default Plugin.define({
           try {
             const opts = parseExportArgs(prompt.text)
             await writeExportStatus(cwd, { status: "running", started })
-            const { file, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
+            const { files, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
             await writeExportStatus(cwd, {
               status: "done",
               started,
-              file,
+              file: files[0],
+              files,
               messages: conversation.stats.messages,
               tools: conversation.stats.tools,
             })
-            if (opts.open !== false) openReport(file)
+            if (opts.open !== false && files.length > 0) openReport(files[0])
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
             await writeExportStatus(cwd, { status: "error", started, message })
