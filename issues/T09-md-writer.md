@@ -2,7 +2,7 @@
 id: T09
 title: Markdown writer + README updates + multi-file toast
 epic: export-formats
-status: todo
+status: done
 depends: [T08]
 branch: feat/T09-md-writer
 ---
