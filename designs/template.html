@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Session export: retry di http client</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 1. TOKENS: semua warna lewat variabel, jadi tema gelap cukup mengganti nilainya */
+:root{
+  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
+  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
+  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+    --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+    --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+  --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+  --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:4.5rem}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);display:grid;grid-template-columns:290px minmax(0,1fr)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 2. RAIL: navigasi tetap (sticky). Isinya outline, filter, file, shortcut */
+.rail{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif)}
+.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem}
+.meta{color:var(--mute);font-size:13px;margin:0 0 1.2rem}
+.rail h2{font:600 13px/1 var(--mono);color:var(--mute);margin:1.4rem 0 .5rem}
+.rail ul{list-style:none;margin:0;padding:0}
+.ol{max-height:44vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0}
+.ol button:hover{background:var(--line)}
+.ol button[aria-current="true"]{border-left-color:var(--accent);background:var(--line)}
+.ticks{display:flex;gap:3px;margin-top:.3rem}
+.ticks i{width:14px;height:5px;border-radius:2px}  /* ide utama: satu tick = satu event dalam turn */
+.t-think{background:var(--think)}.t-tool{background:var(--tool)}.t-diff{background:var(--diffc)}.t-term{background:var(--termc)}
+.filters label{display:flex;align-items:center;gap:.5rem;padding:.15rem 0;cursor:pointer}
+.files a{display:flex;justify-content:space-between;gap:.5rem;font:13px var(--mono);color:var(--ink);text-decoration:none;padding:.25rem .3rem;border-radius:4px}
+.files a:hover{background:var(--line)}
+.files .n{white-space:nowrap}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
+kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 .35rem}
+.keys li{display:flex;justify-content:space-between;padding:.15rem 0}
+
+/* 3. TOPBAR + TRANSCRIPT */
+main{min-width:0}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:.5rem;align-items:center;padding:.6rem 1.25rem;background:var(--bg);border-bottom:1px solid var(--line)}
+.top input[type=search]{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;font:14px var(--mono)}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font:13px var(--mono);cursor:pointer;white-space:nowrap}
+.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+#menu{display:none}
+.doc{max-width:780px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
+.turn{padding:1.4rem 0;border-bottom:1px solid var(--line)}
+.turn.dim{opacity:.25}
+.user{background:var(--panel);border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem;font-weight:600}
+.user small{display:block;font:400 12px var(--mono);color:var(--mute);margin-bottom:.2rem}
+.say{margin:.8rem 0}
+
+/* reasoning: lebih redup, serif miring, garis ungu di kiri, tertutup secara default */
+details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
+details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
+details.think p{font-style:italic;margin:.5rem 0 0}
+
+/* tool card: header ringkas, body bisa berupa diff atau terminal */
+.tool{border:1px solid var(--line);border-radius:10px;margin:1rem 0;overflow:hidden;background:var(--bg)}
+.tool>header{display:flex;gap:.6rem;align-items:center;padding:.5rem .8rem;background:var(--panel);font:13px var(--mono);flex-wrap:wrap}
+.tool>header b{color:var(--tool)}
+.tool>header code{min-width:0;overflow-wrap:anywhere}
+.tool>header .sp{flex:1}
+.st{font:600 12px var(--mono);padding:.05rem .5rem;border-radius:99px;border:1px solid currentColor}
+.st.ok{color:var(--diffc)}.st.fail{color:var(--del-fg)}
+.view{display:flex;gap:2px}
+.view .btn{padding:.05rem .5rem;font-size:12px}
+
+/* diff: tiap baris = grid. Nomor lama, nomor baru, tanda, kode */
+.diffbox{overflow-x:auto;font:13px/1.55 var(--mono)}
+.dw{display:grid;width:max-content;min-width:max(100%,var(--w,0px))}
+.r{display:grid;grid-template-columns:3.2em 3.2em 1.6em 1fr}
+.r i,.c i{font-style:normal;text-align:right;padding-right:.6em;color:var(--mute);user-select:none}
+.r b{text-align:center;font-weight:400;user-select:none}
+.r code{white-space:pre;font:inherit;padding-right:1em}
+.r.a{background:var(--add-bg)}.r.a code,.r.a b{color:var(--add-fg)}
+.r.d{background:var(--del-bg)}.r.d code,.r.d b{color:var(--del-fg)}
+/* nomor baris menempel di kiri (sticky) supaya tetap terlihat saat kode di-scroll */
+.r i,.c i{position:sticky;left:0;z-index:1;background:var(--bg)}
+.r i:nth-child(2){left:3.2em}
+.r b{position:sticky;left:6.4em;z-index:1;background:var(--bg)}
+.r.a i,.r.a b,.c.a i{background:var(--add-bg)}
+.r.d i,.r.d b,.c.d i{background:var(--del-bg)}
+.c.e i{background:var(--code)}
+/* header hunk: pita latar membentang penuh, teksnya menempel di kiri area yang terlihat */
+.diffbox,.pane{container-type:inline-size}
+.r.h{display:block;background:var(--code);color:var(--mute)}
+.r.h>span{position:sticky;left:0;display:block;max-width:100cqw;padding:.15rem .8rem;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.diffbox.split{overflow:visible}
+.sp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pane{overflow-x:auto;min-width:0}
+.pane+.pane{border-left:1px solid var(--line)}
+.c{display:grid;grid-template-columns:3.2em 1fr;min-height:1.55em}
+.c.a{background:var(--add-bg);color:var(--add-fg)}.c.d{background:var(--del-bg);color:var(--del-fg)}.c.e{background:var(--code)}
+.c code{white-space:pre;font:inherit;padding-right:1em}
+
+/* terminal: selalu gelap supaya terasa seperti terminal, di tema apa pun */
+.term{margin:0;padding:.8rem 1rem;background:#0b1118;color:#cfd8e3;font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.term .p{color:#6fd69a}.term .g{color:#6fd69a}.term .r1{color:#ff7b7b}.term .y{color:#f0c060}.term .d{color:#6f7f93}.term .b{color:#7fb2ff}
+.term .cmd{font-weight:600;color:#fff}
+
+footer.sum{margin-top:2rem;font:13px var(--mono);color:var(--mute)}
+
+/* filter: class di body menyembunyikan jenis event */
+body.hide-think [data-ev=think],body.hide-tool [data-ev=tool],body.hide-diff [data-ev=diff],body.hide-term [data-ev=term]{display:none}
+
+@media (max-width:860px){
+  body{grid-template-columns:1fr}
+  .rail{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);z-index:20;transform:translateX(-100%);padding-top:calc(1.25rem + env(safe-area-inset-top,0px))}
+  .rail.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.4)}
+  #menu{display:inline-block}
+}
+</style>
+</head>
+<body>
+
+<aside class="rail" id="rail" aria-label="Navigasi sesi">
+  <h1>Tambah retry di http client</h1>
+  <p class="meta">23 Nov 2026, 14:02. Model lokal 14B, 2 turn, 6 aksi.</p>
+  <h2>Alur sesi</h2>
+  <ul class="ol" id="outline"></ul>
+  <h2>Tampilkan</h2>
+  <div class="filters" id="filters">
+    <label><input type="checkbox" data-f="think" checked> <span class="ad" style="color:var(--think)">■</span> Reasoning</label>
+    <label><input type="checkbox" data-f="tool" checked> <span style="color:var(--tool)">■</span> Aksi tool</label>
+    <label><input type="checkbox" data-f="diff" checked> <span style="color:var(--diffc)">■</span> Perubahan file</label>
+    <label><input type="checkbox" data-f="term" checked> <span style="color:var(--termc)">■</span> Terminal</label>
+  </div>
+  <h2>File berubah</h2>
+  <ul class="files" id="files"></ul>
+  <h2>Shortcut</h2>
+  <ul class="keys">
+    <li>Turn berikut / sebelum <span><kbd>j</kbd> <kbd>k</kbd></span></li>
+    <li>Buka semua reasoning <kbd>r</kbd></li>
+    <li>Cari <kbd>/</kbd></li>
+    <li>Unified / split diff <kbd>d</kbd></li>
+    <li>Ganti tema <kbd>t</kbd></li>
+  </ul>
+</aside>
+
+<main>
+  <div class="top">
+    <button class="btn" id="menu" aria-label="Buka navigasi">Menu</button>
+    <input type="search" id="q" placeholder="Cari di sesi ( / )" aria-label="Cari di sesi">
+    <span id="count" class="btn" style="border:0;background:none"></span>
+    <button class="btn" id="mode" aria-pressed="false">Split diff</button>
+    <button class="btn" id="theme">Tema</button>
+  </div>
+
+  <div class="doc">
+
+  <!-- TURN 1 -->
+  <article class="turn" id="t1" data-label="Tambah retry dengan backoff">
+    <div class="user"><small>Kamu, 14:02</small>Request ke API sering gagal sementara. Tambahkan retry dengan backoff di http client.</div>
+
+    <details class="think" data-ev="think" open>
+      <summary>Reasoning (6 dtk)</summary>
+      <p>Kegagalan sementara biasanya timeout atau 5xx. Error 4xx tidak boleh di-retry karena hasilnya akan sama. Saya pakai backoff eksponensial mulai 200 ms dengan batas 3 percobaan, dan membungkusnya di fungsi terpisah supaya <code>fetch</code> tetap pendek dan mudah dites.</p>
+    </details>
+
+    <section class="tool" data-ev="tool">
+      <header><span>📖</span><b>read</b><code>src/http.rs</code><span class="sp"></span><span class="st ok">selesai</span><span>0,1 dtk</span></header>
+      <pre class="term" style="max-height:0;padding:0;margin:0"></pre>
+    </section>
+
+    <p class="say">Saya pisahkan logika retry ke <code>send_with_retry</code>. Hanya error jaringan dan respons 5xx yang diulang.</p>
+
+    <section class="tool" data-ev="diff">
+      <header><span>✎</span><b>edit</b><code>src/http.rs</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ok">diterapkan</span></header>
+      <pre class="diffsrc" data-file="src/http.rs">@@ -10,6 +10,18 @@ impl HttpClient {
+ pub async fn fetch(&amp;self, url: &amp;str) -&gt; Result&lt;Response&gt; {
+-    let resp = self.client.get(url).send().await?;
+-    Ok(resp)
++    self.send_with_retry(url, 3).await
+ }
++
++async fn send_with_retry(&amp;self, url: &amp;str, max: u32) -&gt; Result&lt;Response&gt; {
++    let mut delay = Duration::from_millis(200);
++    for attempt in 1..=max {
++        match self.client.get(url).send().await {
++            Ok(r) if !r.status().is_server_error() =&gt; return Ok(r),
++            Err(e) if attempt == max =&gt; return Err(e.into()),
++            _ =&gt; sleep(delay).await,
++        }
++        delay *= 2;
++    }
++    unreachable!()
++}</pre>
+    </section>
+  </article>
+
+  <!-- TURN 2 -->
+  <article class="turn" id="t2" data-label="Jalankan test">
+    <div class="user"><small>Kamu, 14:04</small>Jalankan test-nya.</div>
+
+    <section class="tool" data-ev="term">
+      <header><span>▶</span><b>bash</b><code>cargo test http::</code><span class="sp"></span><button class="btn copy" data-cmd="cargo test http::">Salin</button><span class="st fail">exit 101</span><span>2,4 dtk</span></header>
+<pre class="term"><span class="p">$ </span><span class="cmd">cargo test http::</span>
+<span class="g">   Compiling</span> agentkit v0.1.0
+<span class="r1">error[E0425]</span>: cannot find function `sleep` in this scope
+  <span class="b">--&gt;</span> src/http.rs:22:22
+   <span class="b">|</span>
+<span class="b">22 |</span>             _ =&gt; sleep(delay).await,
+   <span class="b">|</span>                  <span class="r1">^^^^^</span> not found in this scope
+<span class="y">help</span>: consider importing this function
+<span class="d">   use tokio::time::sleep;</span>
+
+<span class="r1">error</span>: could not compile `agentkit` (lib test) due to 1 previous error</pre>
+    </section>
+
+    <details class="think" data-ev="think">
+      <summary>Reasoning (3 dtk)</summary>
+      <p>Compiler sudah memberi petunjuk: <code>sleep</code> belum di-import. Saya tambahkan <code>sleep</code> dan <code>Duration</code> dari <code>tokio::time</code>, lalu jalankan ulang test yang sama.</p>
+    </details>
+
+    <section class="tool" data-ev="diff">
+      <header><span>✎</span><b>edit</b><code>src/http.rs</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ok">diterapkan</span></header>
+      <pre class="diffsrc" data-file="src/http.rs">@@ -1,4 +1,5 @@
+ use reqwest::{Client, Response};
++use tokio::time::{sleep, Duration};
+ 
+ pub struct HttpClient {
+     client: Client,</pre>
+    </section>
+
+    <section class="tool" data-ev="term">
+      <header><span>▶</span><b>bash</b><code>cargo test http::</code><span class="sp"></span><button class="btn copy" data-cmd="cargo test http::">Salin</button><span class="st ok">exit 0</span><span>3,1 dtk</span></header>
+<pre class="term"><span class="p">$ </span><span class="cmd">cargo test http::</span>
+<span class="g">   Compiling</span> agentkit v0.1.0
+<span class="g">    Finished</span> test profile in 2.88s
+<span class="g">     Running</span> unittests src/lib.rs
+
+running 3 tests
+test http::retry_gives_up_after_max ... <span class="g">ok</span>
+test http::retry_skips_4xx ... <span class="g">ok</span>
+test http::retry_succeeds_after_503 ... <span class="g">ok</span>
+
+test result: <span class="g">ok</span>. 3 passed; 0 failed; finished in 0.61s</pre>
+    </section>
+
+    <p class="say">Semua test lulus. Request yang gagal sementara kini diulang hingga 3 kali dengan jeda 200 ms, 400 ms, lalu menyerah.</p>
+    <footer class="sum">Selesai dalam 41 dtk. 5.812 token masuk, 1.204 token keluar.</footer>
+  </article>
+
+  </div>
+</main>
+
+<script>
+/* 4. JS: tidak ada framework. Tiga tugas: render diff, bangun sidebar dari DOM, pasang shortcut */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+let split = false;
+
+/* a) Parse unified diff (teks biasa) menjadi baris bernomor. Ini format yang sama dengan `git diff`. */
+function parseDiff(text) {
+  const rows = []; let o = 0, n = 0;
+  const lines = text.split('\n'); if (lines[lines.length - 1] === '') lines.pop();
+  for (const l of lines) {
+    const m = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+    if (m) { o = +m[1]; n = +m[2]; rows.push({ t: 'h', x: l }); continue; }
+    const c = l[0], x = l.slice(1);
+    if (c === '-') rows.push({ t: 'd', o: o++, x });
+    else if (c === '+') rows.push({ t: 'a', n: n++, x });
+    else rows.push({ t: 'c', o: o++, n: n++, x });
+  }
+  return rows;
+}
+const cell = (r, side) => r
+  ? `<div class="c ${r.t === 'c' ? '' : r.t}"><i>${r[side] ?? ''}</i><code>${esc(r.x)}</code></div>`
+  : '<div class="c e"><i></i><code></code></div>';
+
+function draw(box) {
+  const rows = box._rows;
+  box.classList.toggle('split', split);
+  box.style.removeProperty('--w');
+  if (!split) {
+    box.innerHTML = '<div class="dw">' + rows.map(r => r.t === 'h' ? `<div class="r h"><span>${esc(r.x)}</span></div>`
+      : `<div class="r ${r.t === 'c' ? '' : r.t}"><i>${r.o ?? ''}</i><i>${r.n ?? ''}</i><b>${{ a: '+', d: '-', c: '' }[r.t]}</b><code>${esc(r.x)}</code></div>`).join('') + '</div>';
+    return;
+  }
+  let L = '', R = '', i = 0;
+  while (i < rows.length) {
+    const r = rows[i];
+    if (r.t === 'h') { L += `<div class="r h"><span>${esc(r.x)}</span></div>`; R += '<div class="r h"><span>&nbsp;</span></div>'; i++; }
+    else if (r.t === 'c') { L += cell(r, 'o'); R += cell(r, 'n'); i++; }
+    else {
+      const ds = [], as = [];
+      while (rows[i] && rows[i].t === 'd') ds.push(rows[i++]);
+      while (rows[i] && rows[i].t === 'a') as.push(rows[i++]);
+      for (let k = 0; k < Math.max(ds.length, as.length); k++) { L += cell(ds[k], 'o'); R += cell(as[k], 'n'); }
+    }
+  }
+  box.innerHTML = '<div class="sp2"><div class="pane"><div class="dw">' + L + '</div></div><div class="pane"><div class="dw">' + R + '</div></div></div>';
+  /* samakan lebar scroll kedua sisi, lalu sinkronkan scrollLeft dua arah */
+  const [a, b] = box.querySelectorAll('.pane');
+  box.style.setProperty('--w', Math.max(a.firstChild.scrollWidth, b.firstChild.scrollWidth) + 'px');
+  [[a, b], [b, a]].forEach(([s, t]) => s.addEventListener('scroll', () => { if (t.scrollLeft !== s.scrollLeft) t.scrollLeft = s.scrollLeft; }));
+}
+
+const stats = {};
+$$('.diffsrc').forEach((pre, idx) => {
+  const rows = parseDiff(pre.textContent);
+  const add = rows.filter(r => r.t === 'a').length, del = rows.filter(r => r.t === 'd').length;
+  const box = document.createElement('div');
+  box.className = 'diffbox'; box.id = 'diff' + idx; box._rows = rows;
+  pre.replaceWith(box); draw(box);
+  const card = box.closest('.tool');
+  $('.stat', card).innerHTML = `<span class="ad">+${add}</span> <span class="dl">-${del}</span>`;
+  const f = pre.dataset.file;
+  (stats[f] ||= { add: 0, del: 0, id: box.id }); stats[f].add += add; stats[f].del += del;
+});
+
+/* b) Sidebar dibangun dari DOM transkrip, jadi export tetap satu sumber kebenaran */
+const turns = $$('.turn');
+const tickClass = { think: 't-think', tool: 't-tool', diff: 't-diff', term: 't-term' };
+$('#outline').innerHTML = turns.map(t => {
+  const ticks = $$('[data-ev]', t).map(e => `<i class="${tickClass[e.dataset.ev]}"></i>`).join('');
+  return `<li><button data-go="${t.id}">${esc(t.dataset.label)}<div class="ticks">${ticks}</div></button></li>`;
+}).join('');
+$('#files').innerHTML = Object.entries(stats).map(([f, s]) =>
+  `<li><a href="#${s.id}"><span>${f}</span><span class="n"><span class="ad">+${s.add}</span> <span class="dl">-${s.del}</span></span></a></li>`).join('');
+
+$('#outline').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  document.getElementById(b.dataset.go).scrollIntoView(); $('#rail').classList.remove('open');
+});
+$('#files').addEventListener('click', () => $('#rail').classList.remove('open'));
+
+/* scrollspy: tandai turn yang sedang dibaca */
+const spy = new IntersectionObserver(es => es.forEach(en => {
+  if (en.isIntersecting) $$('#outline button').forEach(b => b.setAttribute('aria-current', b.dataset.go === en.target.id));
+}), { rootMargin: '-20% 0px -70% 0px' });
+turns.forEach(t => spy.observe(t));
+
+/* c) Kontrol */
+$$('#filters input').forEach(cb => cb.addEventListener('change', () => document.body.classList.toggle('hide-' + cb.dataset.f, !cb.checked)));
+
+function setMode(v) {
+  split = v; $('#mode').setAttribute('aria-pressed', v); $('#mode').textContent = v ? 'Unified diff' : 'Split diff';
+  $$('.diffbox').forEach(draw);
+}
+$('#mode').onclick = () => setMode(!split);
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const cur = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  root.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+}
+$('#theme').onclick = toggleTheme;
+$('#menu').onclick = () => $('#rail').classList.toggle('open');
+
+$('#q').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase(); let hit = 0;
+  turns.forEach(t => { const m = !q || t.textContent.toLowerCase().includes(q); t.classList.toggle('dim', !m); if (q && m) hit++; });
+  $('#count').textContent = q ? hit + ' turn cocok' : '';
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('.copy'); if (!b) return;
+  try { navigator.clipboard.writeText(b.dataset.cmd).then(() => { b.textContent = 'Disalin'; setTimeout(() => b.textContent = 'Salin', 1200); }); } catch (_) {}
+});
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches('input')) {
+    if (e.key === 'Escape') {
+      e.target.value = '';
+      e.target.dispatchEvent(new Event('input', { bubbles: true }));
+      e.target.blur();
+    }
+    return;
+  }
+  const cur = Math.max(0, turns.findIndex(t => t.getBoundingClientRect().bottom > 120));
+  if (e.key === 'j') turns[Math.min(cur + 1, turns.length - 1)].scrollIntoView();
+  else if (e.key === 'k') turns[Math.max(cur - 1, 0)].scrollIntoView();
+  else if (e.key === 'r') { const ds = $$('details.think'); const open = ds.some(d => !d.open); ds.forEach(d => d.open = open); }
+  else if (e.key === 'd') setMode(!split);
+  else if (e.key === 't') toggleTheme();
+  else if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
+});
+</script>
+</body>
+</html>

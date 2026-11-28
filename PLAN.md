@@ -2,19 +2,21 @@
 
 ## Scope
 
-Redesign the single-file HTML export output (`plugins/export-html.ts` → `renderDocument`) to match the design in `docs/designs/template.html`, preserving all existing functionality.
+Redesign the single-file HTML export output (`plugins/export-html.ts` → `renderDocument`) to match the design in `docs/designs/template.html`, preserving all existing functionality. Add JSON and Markdown export formats as archives.
 
 **In scope:**
 - Rail navigation: fixed sidebar with session title/meta, turn outline (with tick icons for think/tool/diff/term), filter checkboxes, file list, keyboard shortcuts legend
 - Main area: turn list with user/assistant styling, collapsible tool cards, split diff view for edit/write tools
 - Theming: CSS variables for light/dark/auto with `data-theme-initial`, localStorage persistence
 - Client-side interactivity: search filter, type filters (think/tool/diff/term), keyboard shortcuts (j/k/r/d/t/), split diff toggle
+- JSON/MD export formats: `--format` flag, canonical JSON schema, human-readable Markdown archive
 - All existing features: redaction, markdown→HTML+syntax highlight, diff rendering, copy buttons, self-export filtering, single `<script>` tag, offline-friendly (Google Fonts cached)
 
 **Out of scope:**
 - Changing data loading/normalization (`loadConversation`, `markdownToHtml`, `applyRedaction`, etc.)
 - Adding new dependencies
-- Changing test fixtures or test assertions (tests must pass as-is)
+- Digest/query tool for tutorials (separate skill)
+- Tutorial generator (separate skill)
 
 ## Interfaces
 
@@ -37,7 +39,7 @@ function renderDocument(
 
 | Template Section | Data Source |
 |-----------------|-------------|
-| Page title, `<title>` | `opts.title` || `conv.meta.title` |
+| Page title, `<title>` | `opts.title` \|\| `conv.meta.title` |
 | Session title (rail h1) | `conv.meta.title` |
 | Model, directory, timestamps (rail .meta) | `conv.meta.model`, `conv.meta.directory`, `conv.meta.created/updated` |
 | Token/cost stats (meta-grid) | `conv.meta.tokens`, `conv.meta.cost` |
@@ -56,22 +58,17 @@ function renderDocument(
 | Step | Task | Deliverable | Status | Ticket |
 |------|------|-------------|--------|--------|
 | 1 | Analyze template structure & data mappings (research) | `docs/research/T01-template-analysis.md` | **done** | T01 |
-| 2 | Write failing test for new template structure | Test adds rail/ol/turn-user assertions | pending | T02 |
-| 3 | Implement new `renderDocument` using template.html as base | Replaced function in `plugins/export-html.ts` | review | T03 |
-| 4 | Run tests, fix assertions (theme, diff classes, copy buttons, etc.) | All existing tests pass | review | T04 |
-| 5 | Adapt client-side JS (search, filter, shortcuts, theme) | Working interactivity in exported HTML | review | T05 |
-| 6 | Polish edge cases (empty, responsive, offline) | No regressions | review | T06 |
-| 7 | Typecheck & final test run | `bun run typecheck` ✓, `bun test` ✓ | review | T06 |
-| 8 | Commit | `feat: redesign export HTML using docs/designs/template.html` | done | T07 |
+| 2 | Add `--format` arg + JSON writer + raw text + status `files[]` | JSON/MD/HTML from one pass | todo | T08 |
+| 3 | MD writer + README + multi-file toast | Human-readable archive + docs | todo | T09 |
+| 4 | Full HTML port to template.html (CSS/JS/DOM) | Rail, client diff, scrollspy, shortcuts | todo | T10 |
 
 ## Status Table
 
 | Task | Status | Notes |
 |------|--------|-------|
 | T01 Template analysis | **done** | Research saved to `docs/research/T01-template-analysis.md` |
-| T02 Failing test | **done** | Tests added and passing |
-| T03 New renderDocument | **review** | Core implementation complete, committed |
-| T04 Test fixes | **review** | All 80 tests pass, 0 fail |
-| T05 Client-side JS | **review** | Search, filters, shortcuts, theme all implemented |
-| T06 Polish & verify | **review** | Mobile media query, typecheck clean |
-| T07 Commit | **done** | Code + docs committed separately |
+| T08 Format JSON/MD | todo | `--format`, raw text, schema, default reasoning ON for JSON/MD |
+| T09 MD writer | todo | Turn headers, fences, README, toast |
+| T10 Full HTML template port | todo | Replace shell with template DOM, client diff, filters, shortcuts |
+
+**Removed (merged into T10):** T02–T07, T11 (legacy tickets from first attempt that bolted rail onto old shell).
