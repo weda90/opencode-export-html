@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import * as path from "node:path"
-import { promises as fs, statSync } from "node:fs"
+import { promises as fs, readFileSync, statSync } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
@@ -660,51 +660,8 @@ export async function loadConversation(
 /* ----------------------- 6. renderer + HTML template ---------------------- */
 
 const CSS = `
-/* 0. Wrap (backward compatibility) */
-.wrap { width: 90%; max-width: 90%; margin: 0 auto; padding: 24px 20px 64px; }
-
-/* 1. MARKDOWN & CODE */
-.markdown pre, .codewrap pre {
-  white-space: pre;
-  overflow-x: auto;
-}
-:not(pre) > code {
-  white-space: nowrap;
-}
-
-/* 2. TURN STYLES */
-.turn {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px 16px;
-  overflow-wrap: break-word;
-  word-break: break-word;
-  min-width: 0;
-  max-width: 100%;
-}
-.turn-user {
-  background: var(--panel);
-  border-color: var(--line);
-  overflow-wrap: break-word;
-  word-break: break-word;
-  min-width: 0;
-  max-width: 100%;
-}
-.turn-assistant {
-  background: var(--bg);
-}
-.diff-code {
-  font:12px var(--mono);
-  white-space: pre;
-  overflow-x: auto;
-  background: var(--code);
-  color: var(--ink);
-  padding: 8px;
-  border-radius: 4px;
-}
-
-/* 1. TOKENS: all colors via variables so dark theme is just value swap */
-:root{
+/* 1. TOKENS */
+:root {
   --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
   --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
   --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee;
@@ -725,6 +682,11 @@ const CSS = `
   --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
   --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
 }
+:root[data-theme="light"]{
+  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
+  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
+  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee; color-scheme:light;
+}
 *{box-sizing:border-box}
 html{height:100%;scroll-padding-top:4.5rem}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
@@ -732,294 +694,128 @@ body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-/* 2. RAIL: fixed sticky nav. Contains outline, filter, file, shortcut */
-.rail{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif)}
-.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem}
+/* 2. RAIL */
+.rail{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif);display:flex;flex-direction:column}
+.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem;overflow-wrap:anywhere}
 .meta{color:var(--mute);font-size:13px;margin:0 0 1.2rem}
 .rail h2{font:600 13px/1 var(--mono);color:var(--mute);margin:1.4rem 0 .5rem}
-.rail ul{list-style:none;margin:0;padding:0}
-.ol{max-height:44vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
-.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0}
+.rail ul,.rail ol{list-style:none;margin:0;padding:0}
+.ol{flex:0 0 auto;max-height:28vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.files{flex:1 1 auto;min-height:7rem;overflow-y:auto;margin-top:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.keys-wrap{flex:0 0 auto;margin-top:auto;border-top:1px solid var(--line);padding-top:.4rem}
+.lbl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lbl:hover{white-space:normal;-webkit-line-clamp:unset}
+@media (max-height:520px){.rail{overflow:auto}} /* layar pendek: geser rail untuk sampai ke shortcut */
+.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0;font:inherit;color:inherit}
 .ol button:hover{background:var(--line)}
 .ol button[aria-current="true"]{border-left-color:var(--accent);background:var(--line)}
 .ticks{display:flex;gap:3px;margin-top:.3rem}
-.ticks i{width:14px;height:5px;border-radius:2px}  /* main idea: one tick = one event in turn */
+.ticks i{width:14px;height:5px;border-radius:2px}
 .t-think{background:var(--think)}.t-tool{background:var(--tool)}.t-diff{background:var(--diffc)}.t-term{background:var(--termc)}
 .filters label{display:flex;align-items:center;gap:.5rem;padding:.15rem 0;cursor:pointer}
 .files a{display:flex;justify-content:space-between;gap:.5rem;font:13px var(--mono);color:var(--ink);text-decoration:none;padding:.25rem .3rem;border-radius:4px}
 .files a:hover{background:var(--line)}
-.files .n{white-space:nowrap}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
-kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:.1rem .35rem;margin:0 .2rem}
+.files .n{white-space:nowrap}.files a>span:first-child{min-width:0;overflow-wrap:anywhere}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
+kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 .35rem}
+.keys li{display:flex;justify-content:space-between;padding:.15rem 0}
 
-/* 3. MAIN: turn stream */
-main{padding:1.5rem 2rem;overflow:auto}
-.titlebar{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--line);padding:.75rem 0;margin:-1.5rem -2rem 1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem}
-.titlebar h1{font:600 1.1rem/1 var(--serif);margin:0}
-#theme-btn{background:none;border:0;padding:0;cursor:pointer;color:var(--mute)}
-#theme-btn:hover{color:var(--ink)}
-#theme-btn svg{width:20px;height:20px}
-#theme-btn .sun{display:block}#theme-btn .moon{display:none}
-:root[data-theme="dark"] #theme-btn .sun{display:none}:root[data-theme="dark"] #theme-btn .moon{display:block}
+/* 3. TOPBAR + TRANSCRIPT */
+main{min-width:0;overflow-x:clip}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:.5rem;align-items:center;padding:.6rem 1.25rem;background:var(--bg);border-bottom:1px solid var(--line)}
+.top input[type=search]{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;font:14px var(--mono);color:var(--ink)}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font:13px var(--mono);cursor:pointer;white-space:nowrap;color:var(--ink)}
+.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+#menu{display:none}
+.doc{max-width:780px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
+.turn{padding:1.4rem 0;border-bottom:1px solid var(--line)}
+.turn.dim{opacity:.25}
+.user{background:var(--panel);border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem;font-weight:600}
+.user small{display:block;font:400 12px var(--mono);color:var(--mute);margin-bottom:.2rem}
+.say{margin:.8rem 0}
 
-/* 4. TURN CARDS */
-.turn{border:1px solid var(--line);border-radius:10px;padding:1rem 1.25rem;margin-bottom:1rem;background:var(--bg)}
-.turn-head{display:flex;align-items:center;gap:.75rem;margin-bottom:.75rem;flex-wrap:wrap;font-size:.85rem}
-.turn-role{font:600 13px var(--mono);color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
-.turn-time{color:var(--mute);font-size:13px}
-.turn-model{color:var(--mute);font:12px var(--mono)}
-.turn-finish{color:var(--mute);font-size:12px}
+/* reasoning */
+details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
+details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
+details.think p,.details.think div{font-style:italic;margin:.5rem 0 0}
 
-/* 5. MARKDOWN CONTENT */
-.markdown{font:inherit;color:var(--ink);line-height:1.7}
-.markdown h1,.markdown h2,.markdown h3,.markdown h4{font:var(--serif);line-height:1.3;margin:1.5rem 0 .5rem}
-.markdown h1{font-size:1.5rem}.markdown h2{font-size:1.25rem}.markdown h3{font-size:1.1rem}
-.markdown p{margin:.75rem 0}
-.markdown ul,.markdown ol{margin:.75rem 0;padding-left:1.5rem}
-.markdown li{margin:.35rem 0}
-.markdown a{color:var(--accent);text-decoration:none}.markdown a:hover{text-decoration:underline}
-.markdown blockquote{margin:.75rem 0;padding:.5rem 1rem;color:var(--mute);border-left:3px solid var(--line)}
-.markdown code{font:14px/1.5 var(--mono);background:var(--code);color:var(--ink);padding:.1em .35em;border-radius:4px}
-.markdown pre{margin:.75rem 0;border-radius:8px;overflow:auto;background:var(--code);color:#e6edf3}
-.markdown pre code{background:transparent;padding:1rem;font-size:13px;line-height:1.6;display:block;overflow:auto}
-.markdown table{border-collapse:collapse;width:100%;margin:.75rem 0;font-size:14px}
-.markdown th,.markdown td{border:1px solid var(--line);padding:.4rem .7rem;text-align:left}
-.markdown th{background:var(--panel);font-weight:600}
+/* tool card */
+.tool{border:1px solid var(--line);border-radius:10px;margin:1rem 0;overflow:hidden;background:var(--bg)}
+.tool>header{display:flex;gap:.6rem;align-items:center;padding:.5rem .8rem;background:var(--panel);font:13px var(--mono);flex-wrap:wrap}
+.tool>header b{color:var(--tool)}
+.tool>header code{min-width:0;overflow-wrap:anywhere}
+.tool>header .sp{flex:1}
+.st{font:600 12px var(--mono);padding:.05rem .5rem;border-radius:99px;border:1px solid currentColor}
+.st.ok{color:var(--diffc)}.st.fail{color:var(--del-fg)}
+.view{display:flex;gap:2px}
+.view .btn{padding:.05rem .5rem;font-size:12px}
 
-/* 6. TOOL CARDS */
-.toolcard{border:1px solid var(--line);border-radius:8px;margin:.5rem 0;background:var(--panel);overflow:hidden}
-.toolcard summary{display:flex;align-items:center;gap:.5rem;padding:.6rem .85rem;cursor:pointer;font:13px var(--mono);background:var(--bg);border-bottom:1px solid var(--line)}
-.toolcard summary:hover{background:var(--line)}
-.tool-arrow{color:var(--mute);font-size:10px}
-.tool-name{font-weight:600;color:var(--ink)}
-.tool-cmd{color:var(--accent)}
-.tool-meta{margin-left:auto;color:var(--mute);font-size:12px}
-.tool-body{padding:.75rem .85rem}
-.tool-row{margin:.5rem 0}
-.tool-lbl{font:12px var(--mono);color:var(--mute);margin-bottom:.2rem}
-.tool-input,.tool-output{font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.5rem;overflow:auto;max-height:300px}
-.tool-input-wrap{position:relative}
-.copy-btn{position:absolute;top:.3rem;right:.3rem;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:.15rem .5rem;font:11px var(--mono);cursor:pointer;color:var(--ink)}
-.copy-btn:hover{background:var(--line)}
-.copy-btn.copied{background:var(--diffc);color:#fff;border-color:var(--diffc)}
+/* diff */
+.diffsrc{font:13px/1.55 var(--mono);background:var(--panel);padding:.8rem 1rem;margin:0;overflow-x:auto;white-space:pre}
+.diffbox{overflow-x:auto;font:13px/1.55 var(--mono)}
+.dw{display:grid;width:max-content;min-width:max(100%,var(--w,0px))}
+.r{display:grid;grid-template-columns:3.2em 3.2em 1.6em 1fr}
+.r i,.c i{font-style:normal;text-align:right;padding-right:.6em;color:var(--mute);user-select:none}
+.r b{text-align:center;font-weight:400;user-select:none}
+.r code{white-space:pre;font:inherit;padding-right:1em}
+.r.a{background:var(--add-bg)}.r.a code,.r.a b{color:var(--add-fg)}
+.r.d{background:var(--del-bg)}.r.d code,.r.d b{color:var(--del-fg)}
+.r i,.c i{position:sticky;left:0;z-index:1;background:var(--bg)}
+.r i:nth-child(2){left:3.2em}
+.r b{position:sticky;left:6.4em;z-index:1;background:var(--bg)}
+.r.a i,.r.a b,.c.a i{background:var(--add-bg)}
+.r.d i,.r.d b,.c.d i{background:var(--del-bg)}
+.c.e i{background:var(--code)}
+.diffbox,.pane{container-type:inline-size}
+.r.h{display:block;background:var(--code);color:var(--mute)}
+.r.h>span{position:sticky;left:0;display:block;max-width:100cqw;padding:.15rem .8rem;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.diffbox.split{overflow:visible}
+.sp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pane{overflow-x:auto;min-width:0}
+.pane+.pane{border-left:1px solid var(--line)}
+.c{display:grid;grid-template-columns:3.2em 1fr;min-height:1.55em}
+.c.a{background:var(--add-bg);color:var(--add-fg)}.c.d{background:var(--del-bg);color:var(--del-fg)}.c.e{background:var(--code)}
+.c code{white-space:pre;font:inherit;padding-right:1em}
 
-/* 7. DIFF */
-.diff{font:13px/1.5 var(--mono)}
-.diff-header{display:flex;gap:1rem;margin-bottom:.5rem;font-size:12px;color:var(--mute)}
-.diff-file{font-weight:600;color:var(--ink)}
-.diff-stats{display:flex;gap:1rem}
-.diff-stats .add{color:var(--diffc)}.diff-stats .del{color:var(--del-fg)}
-.diff-split-container{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.diff-pane{padding:.75rem;overflow-x:auto;min-width:0}
-.diff-pane-left{border-right:1px solid var(--line);background:var(--del-bg)}
-.diff-pane-right{background:var(--add-bg)}
-.diff-pane-title{font:600 11px var(--mono);color:var(--mute);margin-bottom:.5rem}
-.diff-hunk{margin:.75rem 0}
-.diff-hunk-header{font-size:11px;color:var(--mute);margin-bottom:.3rem}
-.diff-num{display:inline-block;width:2.5em;text-align:right;padding-right:.5rem;color:var(--mute);user-select:none}
-.diff-code{display:inline-block;width:calc(100% - 2.5em)}
-.diff-code.add{background:var(--add-bg);color:var(--add-fg)}
-.diff-code.del{background:var(--del-bg);color:var(--del-fg)}
-.diff-code.ctx{color:var(--ink)}
-@media (max-width:768px){
-  body{grid-template-columns:1fr}.rail{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;max-height:50vh;border-right:none;border-top:1px solid var(--line);z-index:100;padding:1rem}
-  main{padding:1rem;padding-bottom:calc(50vh + 1rem)}.diff-split-container{grid-template-columns:1fr}
-  .diff-pane-left{border-right:none;border-bottom:1px solid var(--line)}
+/* terminal */
+.term{margin:0;padding:.8rem 1rem;background:#0b1118;color:#cfd8e3;font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.term .p{color:#6fd69a}.term .g{color:#6fd69a}.term .r1{color:#ff7b7b}.term .y{color:#f0c060}.term .d{color:#6f7f93}.term .b{color:#7fb2ff}
+.term .cmd{font-weight:600;color:#fff}
+
+footer.sum{margin-top:2rem;font:13px var(--mono);color:var(--mute);text-align:center;padding:1rem}
+
+/* markdown rendered elements */
+.markdown{overflow-wrap:break-word}
+.markdown pre,.user pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .8rem;font:13px/1.5 var(--mono);overflow-x:auto}
+.markdown code,.user code{font-family:var(--mono);font-size:0.9em}
+.markdown blockquote{margin:0;padding-left:1rem;border-left:3px solid var(--line);color:var(--mute)}
+.markdown table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+.markdown th,.markdown td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left}
+.markdown th{background:var(--panel)}
+.markdown img,.user img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
+
+/* redaction banner */
+.redact-banner{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--del-fg);padding:.8rem 1rem;border-radius:8px;margin-bottom:1.5rem;font-size:14px}
+
+/* file attachments */
+.file-row{margin:.5rem 0;font:13px var(--mono)}
+.file-row img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
+
+/* filter: class in body hides event types */
+body.hide-think [data-ev=think],body.hide-tool [data-ev=tool],body.hide-diff [data-ev=diff],body.hide-term [data-ev=term]{display:none}
+
+@media (max-width:860px){
+  body{grid-template-columns:1fr}
+  .rail{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);z-index:20;transform:translateX(-100%);padding-top:calc(1.25rem + env(safe-area-inset-top,0px));transition:transform .2s ease}
+  .rail.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.4)}
+  #menu{display:inline-block}
 }
-
-/* 8. REASONING */
-.reasoning{border:1px solid var(--line);border-radius:8px;padding:.75rem 1rem;margin:.5rem 0;background:var(--bg);font-size:14px}
-.reasoning summary{cursor:pointer;color:var(--mute);font-weight:600;margin-bottom:.5rem}
-
-/* 9. SEARCH */
-#q{width:100%;font:13px var(--serif);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.4rem .6rem;margin-bottom:.75rem;color:var(--ink)}
-#q:focus{border-color:var(--accent);outline:none}
-.highlight{background:#fff3a0;border-radius:2px;padding:0 2px}
-:root[data-theme="dark"] .highlight{background:#3a3000}
-
-/* 10. ANNOTATION */
-.annotation{font-size:12px;color:var(--mute);text-align:right;margin-top:.5rem}
-
-/* 11. REDACTION BANNER */
-.redact-banner{margin-top:1rem;padding:.75rem 1rem;border:1px solid var(--line);background:var(--panel);border-radius:8px;font-size:13px}
-
-/* 12. PAGE SHELL: top bar, doc column, footer */
-.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding:.75rem 1rem;display:flex;align-items:center;justify-content:flex-end;gap:.5rem}
-.top .theme-btn{background:none;border:0;padding:.35rem .6rem;border-radius:6px;cursor:pointer;color:var(--mute);font:inherit}
-.top .theme-btn:hover{color:var(--ink);background:var(--line)}
-.doc{max-width:780px;margin:0 auto;padding:1.5rem 1rem}
-.sum{margin-top:2rem;padding:1rem;color:var(--mute);font-size:13px;border-top:1px solid var(--line);text-align:center}
+@media (max-width:560px){
+  .top{flex-wrap:wrap;padding:.6rem 1rem}
+  .top input[type=search]{order:-1;width:100%;flex:1 1 100%;min-width:0}
+  html{scroll-padding-top:calc(4.5rem + 4rem)}
+}
 `
-const JS = `
-(function () {
-  function applyTheme(v) {
-    document.documentElement.setAttribute("data-theme", v === "dark" ? "dark" : "light");
-  }
-  var forced = document.documentElement.getAttribute("data-theme-initial");
-  if (forced === "light" || forced === "dark") applyTheme(forced);
-  try {
-    if (!forced) {
-      var t = localStorage.getItem("export-html:theme");
-      applyTheme(t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-    }
-  } catch (_) {}
-  var btn = document.getElementById("theme-btn");
-  if (btn) {
-    btn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme");
-      var next = cur === "dark" ? "light" : "dark";
-      applyTheme(next);
-      try { localStorage.setItem("export-html:theme", next); } catch (_) {}
-      document.documentElement.removeAttribute("data-theme-initial");
-    });
-  }
-  function legacyCopy(btn, text) {
-    var ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    var ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) {}
-    document.body.removeChild(ta);
-    if (ok) markCopied(btn);
-  }
-  function markCopied(btn) {
-    if (!btn) return;
-    btn.textContent = "Copied";
-    btn.classList.add("copied");
-    setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1500);
-  }
-  function wrapCodeBlocks() {
-    var pres = document.querySelectorAll(".markdown pre");
-    for (var i = 0; i < pres.length; i++) {
-      var pre = pres[i];
-      if (!pre || pre.closest(".codewrap") || pre.classList.contains("output")) continue;
-      if (!pre.id) pre.id = "codeblock-auto-" + i;
-      var wrap = document.createElement("div");
-      wrap.className = "codewrap";
-      var btn = document.createElement("button");
-      btn.className = "copy-btn";
-      btn.type = "button";
-      btn.setAttribute("data-target", pre.id);
-      btn.textContent = "Copy";
-      pre.parentNode.insertBefore(wrap, pre);
-      wrap.appendChild(btn);
-      wrap.appendChild(pre);
-    }
-  }
-  function syncDiffPanes() {
-    var containers = document.querySelectorAll(".diff-split-container");
-    for (var i = 0; i < containers.length; i++) {
-      var panes = containers[i].querySelectorAll(".diff-pane");
-      if (panes.length < 2) continue;
-      var syncing = false;
-      var sync = function (source) {
-        if (syncing) return;
-        syncing = true;
-        var sl = source.scrollLeft;
-        for (var j = 0; j < panes.length; j++) {
-          if (panes[j] !== source) panes[j].scrollLeft = sl;
-        }
-        syncing = false;
-      };
-      for (var k = 0; k < panes.length; k++) {
-        panes[k].addEventListener("scroll", (function (p) { return function () { sync(p); }; })(panes[k]), { passive: true });
-      }
-    }
-  }
-  try { wrapCodeBlocks(); } catch (_) {}
-  try { syncDiffPanes(); } catch (_) {}
-
-  /* --- filters: hide/show think/tool/diff/term sections --- */
-  const filterIds = ["filter-think", "filter-tool", "filter-diff", "filter-term"]
-  const filterMap = { "filter-think": "think", "filter-tool": "tool", "filter-diff": "diff", "filter-term": "term" }
-  function updateFilters() {
-    const hide = []
-    for (const id of filterIds) {
-      const cb = document.getElementById(id)
-      if (cb && !cb.checked) hide.push(filterMap[id])
-    }
-    document.documentElement.className = hide.length ? "hide-" + hide.join(" hide-") : ""
-  }
-  for (const id of filterIds) {
-    const cb = document.getElementById(id)
-    if (cb) cb.addEventListener("change", updateFilters)
-  }
-  updateFilters()
-
-  /* --- outline: click to jump to turn + scrollspy --- */
-  const turns = document.querySelectorAll(".turn")
-  const outlineBtns = document.querySelectorAll(".ol button")
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        const idx = Array.from(turns).indexOf(entry.target)
-        outlineBtns.forEach((b, i) => b.setAttribute("aria-current", String(i === idx)))
-      }
-    })
-  }, { root: document.querySelector("main"), threshold: 0.3 })
-  turns.forEach((t) => observer.observe(t))
-  outlineBtns.forEach((btn, i) => {
-    btn.addEventListener("click", function () {
-      turns[i]?.scrollIntoView({ behavior: "smooth", block: "start" })
-    })
-  })
-
-  /* --- keyboard shortcuts --- */
-  document.addEventListener("keydown", function (e) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    if (e.target.matches("input")) {
-      if (e.key === "Escape") {
-        e.target.value = ""
-        e.target.dispatchEvent(new Event("input", { bubbles: true }))
-        e.target.blur()
-      }
-      return
-    }
-    const cur = Math.max(0, Array.from(turns).findIndex(t => t.getBoundingClientRect().bottom > 120))
-    if (e.key === "j") turns[Math.min(cur + 1, turns.length - 1)]?.scrollIntoView()
-    else if (e.key === "k") turns[Math.max(cur - 1, 0)]?.scrollIntoView()
-    else if (e.key === "r") {
-      const ds = document.querySelectorAll("details.think")
-      const open = Array.from(ds).some(d => !d.open)
-      ds.forEach(d => d.open = open)
-    }
-    else if (e.key === "d") {
-      const root = document.documentElement
-      const split = root.getAttribute("data-split") === "true"
-      root.setAttribute("data-split", String(!split))
-    }
-    else if (e.key === "t") {
-      var cur = document.documentElement.getAttribute("data-theme")
-      var next = cur === "dark" ? "light" : "dark"
-      applyTheme(next)
-      try { localStorage.setItem("export-html:theme", next); } catch (_) {}
-    }
-    else if (e.key === "/") { e.preventDefault(); const q = document.getElementById("q"); if (q) q.focus() }
-  })
-  document.addEventListener("click", function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
-    if (!btn) return;
-    var target = document.getElementById(btn.getAttribute("data-target"));
-    if (!target) return;
-    var text = target.innerText || target.textContent || "";
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).then(function () { markCopied(btn); }, function () { legacyCopy(btn, text); });
-    } else {
-      legacyCopy(btn, text);
-    }
-  });
-  var times = document.querySelectorAll("time[data-ts]");
-  for (var i = 0; i < times.length; i++) {
-    var el = times[i];
-    var ts = parseInt(el.getAttribute("data-ts"), 10);
-    if (!isNaN(ts)) {
-      try { el.textContent = new Date(ts).toLocaleString(); } catch (_) {}
-    }
-  }
-})();
-`
+const JS = readFileSync(new URL("./assets/client.js", import.meta.url), "utf8")
 
 function themeSvg(): string {
   return `
@@ -1251,83 +1047,50 @@ function synthesizeWriteDiff(filePath: string, content: string): string {
 }
 
 async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
-  let uniq = 0
   const blocks: string[] = []
+  let turnIdx = 0
   for (const m of conv.messages) {
+    turnIdx++
     const isUser = m.role === "user"
-    const head =
-      `<div class="turn-head"><span class="turn-name">${isUser ? "You" : "Assistant"}</span>` +
-      (m.modelID && !isUser ? ` <span>· <code>${escapeHtml(m.modelID)}</code></span>` : "") +
-      ` <time data-ts="${m.created}">${escapeHtml(localTime(m.created))}</time>` +
-      (m.finish ? ` <span>· ${escapeHtml(String(m.finish))}</span>` : "") +
-      `</div>`
+    const label = isUser ? "You" : "Assistant"
     const items: string[] = []
     for (const it of m.items) {
       if (it.kind === "text") {
-        items.push(`<div class="markdown">${it.html}</div>`)
+        items.push(`<div class="say markdown">${it.html}</div>`)
       } else if (it.kind === "reasoning") {
-        items.push(`<details class="reasoning"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
+        items.push(`<details class="think" data-ev="think"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
       } else if (it.kind === "tool") {
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
         const isWrite = t.tool === "write" && t.content !== undefined
-        if (isFileDiff || isWrite) {
-          const file = t.filePath || t.title || "file"
-          const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
-          const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
-          const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
-          const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
-          const counts =
-            typeof t.additions === "number" || typeof t.deletions === "number"
-              ? { additions: t.additions, deletions: t.deletions }
-              : undefined
-          const splitHtml = await renderSplitDiff(diff, file, counts)
-          let extra = ""
-          if (t.status === "error") {
-            extra = `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
-          } else if (t.output != null && t.output !== "") {
-            const oh = await highlightPlainAsync(t.output)
-            const id = `output-${uniq++}`
-            extra = `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${oh}</pre></div></div>`
-          }
-          items.push(
-            `<details class="toolcard"><summary><span class="tool-arrow">▸</span>` +
-              `<span class="tool-name">${escapeHtml(t.tool)}</span><span class="tool-cmd">${escapeHtml(file)}</span>` +
-              `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
-              `<div class="tool-body"><div class="edit-diff">` +
-              `<div class="edit-diff-header"><span class="edit-icon">✎</span><span class="edit-tool">${escapeHtml(t.tool)}</span><span class="edit-file">${escapeHtml(file)}</span></div>` +
-              `${splitHtml}` +
-              `</div>${extra}</div></details>`,
-          )
-          continue
-        }
         const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
         const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
         const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+        const ev = isFileDiff || isWrite ? "diff" : "tool"
+        if (isFileDiff || isWrite) {
+          const file = t.filePath || t.title || "file"
+          const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
+          items.push(
+            `<section class="tool" data-ev="${ev}">` +
+              `<header><span>✎</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(file)}</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ${statusClass === "error" ? "fail" : "ok"}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${escapeHtml(dur)}</span>` : ""}</header>` +
+              `<pre class="diffsrc" data-file="${escapeHtml(file)}">${escapeHtml(diff)}</pre>` +
+              `</section>`,
+          )
+          continue
+        }
         const shellCmd = toolToShellCommand(t.tool, t.input)
-        const inputLabel = shellCmd ? "Command" : "Input"
-        const inputText = shellCmd ?? t.input
-        const inputId = `toolinput-${uniq++}`
-        let body = `<div class="tool-row"><div class="tool-lbl">${inputLabel}</div><div class="codewrap tool-input-wrap"><button class="copy-btn" type="button" data-target="${inputId}">Copy</button><pre class="tool-input" id="${inputId}">${await highlightPlainAsync(inputText)}</pre></div></div>`
-        if (shellCmd) {
-          body += `<div class="tool-row"><div class="tool-lbl">Input</div><div class="codewrap"><pre class="output">${await highlightPlainAsync(t.input)}</pre></div></div>`
-        }
-        const atts: string[] = []
-        for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
-        for (const a of atts) body += `<div class="tool-row">${a}</div>`
-        if (t.status === "error") {
-          body += `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
-        } else if (t.output != null && t.output !== "") {
-          const html = await highlightPlainAsync(t.output)
-          const id = `output-${uniq++}`
-          body += `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${html}</pre></div></div>`
-        }
         const cmdText = shellCmd ?? (t.title ? String(t.title) : t.input.split("\n")[0]?.slice(0, 120) ?? "")
-        const cmd = `<span class="tool-cmd">${escapeHtml(cmdText)}</span>`
+        let body = ""
+        if (t.output != null && t.output !== "") {
+          const oh = await highlightPlainAsync(t.output)
+          body += `<pre class="term">${oh}</pre>`
+        }
+        const termIcon = t.tool === "bash" ? "▶" : "🔧"
         items.push(
-          `<details class="toolcard"><summary><span class="tool-arrow">▸</span><span class="tool-name">${escapeHtml(t.tool)}</span>${cmd}` +
-            `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
-            `<div class="tool-body">${body}</div></details>`,
+          `<section class="tool" data-ev="${ev}">` +
+            `<header><span>${termIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(cmdText)}</code><span class="sp"></span><button class="btn copy" data-cmd="${escapeHtml(cmdText)}">Salin</button><span class="st ${statusClass === "error" ? "fail" : "ok"}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${escapeHtml(dur)}</span>` : ""}</header>` +
+            (body || "") +
+            `</section>`,
         )
       } else if (it.kind === "file") {
         items.push(await renderFileItem(it, opts, cwd))
@@ -1337,7 +1100,16 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
     }
     if (m.error) items.push(`<div class="errbar">error: ${escapeHtml(m.error)}</div>`)
     if (!items.length) continue
-    blocks.push(`<div class="turn turn-${isUser ? "user" : "assistant"}">${head}${items.join("")}</div>`)
+    // Reconstruct: move leading text of user into .user
+    let turnHtml = ""
+    if (isUser) {
+      const userTexts = items.filter(i => i.startsWith('<div class="say markdown">')).map(i => i.replace(/^<div class="say markdown">/, "").replace(/<\/div>$/, "")).join(" ")
+      const rest = items.filter(i => !i.startsWith('<div class="say markdown">'))
+      turnHtml = `<div class="user"><div class="markdown"><small>Kamu, ${escapeHtml(localTime(m.created))}</small>${userTexts}</div></div>` + rest.join("")
+    } else {
+      turnHtml = items.join("")
+    }
+    blocks.push(`<article class="turn" id="t${turnIdx}" data-label="${escapeHtml(label)}">${turnHtml}</article>`)
   }
   return blocks.join("\n")
 }
@@ -1384,6 +1156,12 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
     `Generated ${localTime(Date.now())} by opencode export_html · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
+
+  // Redaction banner: shown when any value was hidden and redaction is on
+  let banner = ""
+  if (conv.stats.redactions > 0 && opts.redact !== false) {
+    banner = `<div class="redact-banner"><strong>Redacted:</strong> ${conv.stats.redactions} value${conv.stats.redactions === 1 ? "" : "s"} hidden from this export. Re-export with <code>--no-redact</code> to include them.</div>`
+  }
 
   // Build rail navigation: outline, filters, file list
   const turns = conv.messages
@@ -1460,26 +1238,45 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
 <style>${CSS}</style>
 </head>
 <body>
-<nav class="rail">
+<aside class="rail" id="rail" aria-label="Navigasi sesi">
   <h1>${escapeHtml(meta.title || "Session")}</h1>
-  <div class="meta">${conv.meta && conv.meta.model ? escapeHtml(conv.meta.model.id) : ""}</div>
-  <ol class="ol">${outlineButtons}</ol>
-  ${filterCheckboxes}
-  <input type="search" id="q" placeholder="Search turns…">
-  <div class="files">
-    ${fileList}
+  <p class="meta">${escapeHtml(modelNote)}</p>
+  <h2>Alur sesi</h2>
+  <ul class="ol" id="outline"></ul>
+  <h2>Tampilkan</h2>
+  <div class="filters" id="filters">
+    <label><input type="checkbox" data-f="think" checked> Reasoning</label>
+    <label><input type="checkbox" data-f="tool" checked> Aksi tool</label>
+    <label><input type="checkbox" data-f="diff" checked> Perubahan file</label>
+    <label><input type="checkbox" data-f="term" checked> Terminal</label>
   </div>
-</nav>
+  <h2>File berubah</h2>
+  <ul class="files" id="files"></ul>
+  <h2>Shortcut</h2>
+  <div class="keys-wrap">
+    <ul class="keys">
+      <li>Turn berikut / sebelum <span><kbd>j</kbd> <kbd>k</kbd></span></li>
+      <li>Buka semua reasoning <kbd>r</kbd></li>
+      <li>Cari <kbd>/</kbd></li>
+      <li>Unified / split diff <kbd>d</kbd></li>
+      <li>Ganti tema <kbd>t</kbd></li>
+    </ul>
+  </div>
+</aside>
 <main>
 <div class="top">
-<button class="theme-btn" id="theme-btn" type="button" title="Toggle dark / light">${themeSvg()}</button>
+<button class="btn" id="menu" aria-label="Buka navigasi">Menu</button>
+<input type="search" id="q" placeholder="Cari di sesi ( / )" aria-label="Cari di sesi">
+<span id="count" class="btn" style="border:0;background:none"></span>
+<button class="btn" id="mode" aria-pressed="false">Split diff</button>
+<button class="btn" id="theme">Tema</button>
 </div>
-<header class="chat-header">${renderMeta(conv, opts)}</header>
 <div class="doc">
+${banner}
 ${body}
+<footer class="sum">${footer}</footer>
 </div>
 </main>
-<footer class="sum">${footer}</footer>
 <script>${JS}</script>
 </body>
 </html>
@@ -1531,7 +1328,7 @@ function generateId(): string {
 
 export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
   const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+  const includeReasoning = opts.includeReasoning ?? true
   const redact = opts.redact !== false
 
   const file = exportBasePath(opts, cwd, conv.meta) + ".json"
@@ -1635,7 +1432,7 @@ function escapeMdInline(s: string): string {
  *  by default and dropped with --no-include-reasoning. */
 export async function writeMd(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
   const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+  const includeReasoning = opts.includeReasoning ?? true
 
   const file = exportBasePath(opts, cwd, conv.meta) + ".md"
   const lines: string[] = []
@@ -1889,9 +1686,9 @@ export async function exportCurrentSessionV2(
   const sessionForMeta = { ...(session ?? {}), id: session?.id ?? sessionID, directory: session?.directory ?? cwd }
   check()
   
-  // Default includeReasoning to true for json/md formats
+  // Default includeReasoning to true for all formats
   const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? formats.some(f => f !== "html")
+  const includeReasoning = opts.includeReasoning ?? true
   const optsWithReasoning = { ...opts, includeReasoning }
   
   const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), optsWithReasoning, signal)
@@ -1957,7 +1754,7 @@ export default Plugin.define({
           properties: {
             output: { type: "string", description: "Target .html file path (default: <project>/exports/<title>-<timestamp>.html)" },
             theme: { type: "string", enum: ["auto", "light", "dark"], description: "Initial colour theme of the generated file" },
-            includeReasoning: { type: "boolean", description: "Include collapsed reasoning/thinking blocks (default false)" },
+            includeReasoning: { type: "boolean", description: "Include collapsed reasoning/thinking blocks (default true)" },
             includeFiles: { type: "boolean", description: "Embed local file/image attachments as data URIs (default true)" },
             redact: { type: "boolean", description: "Redact obvious secrets (API keys, tokens, {env:VAR} refs); default true" },
             title: { type: "string", description: "Override the title shown in the report header" },
