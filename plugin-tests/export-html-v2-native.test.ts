@@ -85,9 +85,9 @@ describe("V2 native tool payloads", () => {
       expect(tool.deletions).toBe(1)
     }
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('class="edit-diff"')
-    expect(doc).toContain('class="diff-hunk"')
-    expect(doc).toContain('edit-file">/tmp/proj/app/TrackingController.php')
+    expect(doc).toContain('<section class="tool" data-ev="diff"')
+    expect(doc).toContain('<pre class="diffsrc" data-file="/tmp/proj/app/TrackingController.php"')
+    expect(doc).toContain("@@ -1,2 +1,2 @@")
     expect(doc).not.toContain(">Input</div>")
   })
 
@@ -101,7 +101,8 @@ describe("V2 native tool payloads", () => {
       expect(tool.input).toBe("/tmp/proj/src/track.js")
     }
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('edit-file">/tmp/proj/src/track.js')
+    expect(doc).toContain('<section class="tool" data-ev="diff"')
+    expect(doc).toContain('<pre class="diffsrc" data-file="/tmp/proj/src/track.js"')
     expect(doc).toContain("@@ -0,0 +1,2 @@")
   })
 })
