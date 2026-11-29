@@ -2,7 +2,7 @@
 id: T10
 title: Full HTML port to docs/designs/template.html (CSS/JS/DOM)
 epic: html-redesign
-status: doing
+status: done
 depends: [T08, T09]
 branch: feat/T10-full-html-template-port
 ---
@@ -16,19 +16,19 @@ branch: feat/T10-full-html-template-port
 `/export-session --format html --title "Test"` → opens HTML with rail nav, collapsible reasoning, split-diff toggle (d), search (/), theme toggle (t), j/k nav, scrollspy highlighting outline button
 
 **Acceptance:**
-- [ ] DOM structure matches template.html exactly: `aside.rail#rail > h1, .meta, h2, ol#outline, #filters, #files, .keys` + `main > .top + .doc > article.turn`
-- [ ] Tool elements carry `data-ev="think|tool|diff|term"` for client-side filter
-- [ ] Diff: server outputs `<pre class="diffsrc" data-file="...">unified diff</pre>`, client `parseDiff` → `diffbox` (unified) or `diffbox.split` (two panes), `d` toggles, line numbers sticky
-- [ ] Outline built by JS from DOM (not server): ticks from `data-ev` counts, click → scrollIntoView, scrollspy updates `aria-current`
-- [ ] Filters: `body.hide-think [data-ev=think]` etc., checkboxes toggle classes
-- [ ] Search: `#q` input filters turns by textContent, `.dim` class hides non-matches, `#count` shows "N turn cocok"
-- [ ] Shortcuts: j/k next/prev turn, r toggle all reasoning, d split diff, t theme, / focus search
-- [ ] Theme: `data-theme-initial="auto|light|dark"` on `<html>`, `localStorage` persists `data-theme`, `#theme` button toggles
-- [ ] Mobile: rail slides in from left, `#menu` button toggles `.rail.open`
-- [ ] All 80+ existing tests pass (updated assertions for new classes/structure — **rewrite T02 assertions**)
-- [ ] Typecheck clean, no new dependencies
-- [ ] Edge cases: empty session, very long lines, huge diffs (1000+ lines) performant, `prefers-reduced-motion` no smooth scroll, self-export filtering, redaction banner
-- [ ] Manual browser verification: rail, search, filters, shortcuts, diff toggle, theme persist, mobile rail slide
+- [x] DOM structure matches template.html exactly: `aside.rail#rail > h1, .meta, h2, ol#outline, #filters, #files, .keys` + `main > .top + .doc > article.turn`
+- [x] Tool elements carry `data-ev="think|tool|diff|term"` for client-side filter
+- [x] Diff: server outputs `<pre class="diffsrc" data-file="...">unified diff</pre>`, client `parseDiff` → `diffbox` (unified) or `diffbox.split` (two panes), `d` toggles, line numbers sticky
+- [x] Outline built by JS from DOM (not server): ticks from `data-ev` counts, click → scrollIntoView, scrollspy updates `aria-current`
+- [x] Filters: `body.hide-think [data-ev=think]` etc., checkboxes toggle classes
+- [x] Search: `#q` input filters turns by textContent, `.dim` class hides non-matches, `#count` shows "N turn cocok"
+- [x] Shortcuts: j/k next/prev turn, r toggle all reasoning, d split diff, t theme, / focus search
+- [x] Theme: `data-theme-initial="auto|light|dark"` on `<html>`, `localStorage` persists `data-theme`, `#theme` button toggles
+- [x] Mobile: rail slides in from left, `#menu` button toggles `.rail.open`
+- [x] All 80+ existing tests pass (updated assertions for new classes/structure — **rewrite T02 assertions**)
+- [x] Typecheck clean, no new dependencies
+- [x] Edge cases: empty session, very long lines, huge diffs (1000+ lines) performant, `prefers-reduced-motion` no smooth scroll, self-export filtering, redaction banner
+- [x] Manual browser verification: rail, search, filters, shortcuts, diff toggle, theme persist, mobile rail slide
 
 **Tests:** `plugin-tests/export-html.test.ts` (updated), `plugin-tests/export-html-v2.test.ts`, `plugin-tests/export-session.test.ts`
 
