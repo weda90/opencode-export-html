@@ -4,7 +4,7 @@ import { promises as fs, readFileSync, statSync } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
- * export_html: export the current opencode conversation to a single, portable,
+ * export_session: export the current opencode conversation to a single, portable,
  * offline-friendly HTML file (all CSS/JS/theme inline, local images embedded).
  *
  * Sections:
@@ -439,12 +439,16 @@ function rawText(value: unknown): string {
   return String(value ?? "")
 }
 
-const EXPORT_PROMPT_MARKERS = ["offline-portable HTML report", "`export_html`"]
+const EXPORT_TOOL_NAMES = ["export_session", "export_html"]
+const EXPORT_BASE_MARKERS = ["offline-portable HTML report"]
+const EXPORT_TOOL_MARKERS = ["`export_html`", "`export_session`"]
 
 /** True when a user text part is our own /export-html slash-command prompt. */
 export function isExportHtmlPrompt(text: string, role?: string): boolean {
   if (role === "assistant") return false
-  return EXPORT_PROMPT_MARKERS.every((m) => text.includes(m))
+  const hasBase = EXPORT_BASE_MARKERS.every((m) => text.includes(m))
+  const hasTool = EXPORT_TOOL_MARKERS.some((m) => text.includes(m))
+  return hasBase && hasTool
 }
 
 export async function loadConversation(
@@ -481,14 +485,14 @@ export async function loadConversation(
     const parts = m.parts ?? []
     const items: ItemRender[] = []
 
-    const isExportTurn = parts.some((p) => p && p.type === "tool" && p.tool === "export_html")
+    const isExportTurn = parts.some((p) => p && p.type === "tool" && EXPORT_TOOL_NAMES.includes(p.tool))
 
     for (const part of parts) {
       const t = part?.type
       if (t === "step-start") continue
 
       if (t === "tool") {
-        if (part.tool === "export_html") continue
+        if (EXPORT_TOOL_NAMES.includes(part.tool)) continue
         const st = part.state ?? {}
         const status = st.status || "pending"
         const inputRaw = st.input
@@ -1153,7 +1157,7 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
   const body = await renderConversation(conv, opts, cwd)
   const modelNote = meta.model ? `${meta.model.providerID}/${meta.model.id}` : "opencode"
   const footer =
-    `Generated ${localTime(Date.now())} by opencode export_html · ${conv.stats.messages} messages · ` +
+    `Generated ${localTime(Date.now())} by opencode export_session · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
 
@@ -1519,7 +1523,7 @@ export async function writeMd(conv: Conversation, opts: ExportOptions, cwd: stri
 
   lines.push("")
   lines.push("---")
-  lines.push(`_Exported by opencode export_html · ${conv.stats.messages} messages · ${conv.stats.tools} tool calls_`)
+  lines.push(`_Exported by opencode export_session · ${conv.stats.messages} messages · ${conv.stats.tools} tool calls_`)
 
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, lines.join("\n"), "utf-8")
@@ -1778,7 +1782,7 @@ export default Plugin.define({
     const directory = ctx.location?.directory ?? ""
     await ctx.tool.transform((editor) => {
       editor.add({
-        name: "export_html",
+        name: "export_session",
         description:
           "Export the current opencode conversation to a single-file, offline-portable HTML report (all CSS/JS/theme inline, local images embedded as data URIs).",
         input: {

@@ -246,13 +246,21 @@ describe("isExportHtmlPrompt", () => {
     const cmd = (selfExportFixture as any).messages[0].parts[0].text as string
     expect(isExportHtmlPrompt(cmd, "user")).toBe(true)
     expect(isExportHtmlPrompt("Export the current conversation to a single-file, offline-portable HTML report using the `export_html` tool.", "user")).toBe(true)
+    expect(isExportHtmlPrompt("Export the current conversation to a single-file, offline-portable HTML report using the `export_session` tool.", "user")).toBe(true)
     expect(
       isExportHtmlPrompt(
         "Call the `export_html` tool once to export this conversation to a single-file, offline-portable HTML report with these `$ARGUMENTS` mapped to its parameters, then reply with the absolute path and the export stats it returns.",
         "user",
       ),
     ).toBe(true)
+    expect(
+      isExportHtmlPrompt(
+        "Call the `export_session` tool once to export this conversation to a single-file, offline-portable HTML report with these `$ARGUMENTS` mapped to its parameters, then reply with the absolute path and the export stats it returns.",
+        "user",
+      ),
+    ).toBe(true)
     expect(isExportHtmlPrompt("offline-portable HTML report using the `export_html` tool.", "user")).toBe(true)
+    expect(isExportHtmlPrompt("offline-portable HTML report using the `export_session` tool.", "user")).toBe(true)
     expect(isExportHtmlPrompt("Normal question about the layout.", "user")).toBe(false)
     expect(isExportHtmlPrompt("Export the conversation to a PDF.", "user")).toBe(false)
     expect(isExportHtmlPrompt(cmd, "assistant")).toBe(false)
