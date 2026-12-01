@@ -86,11 +86,31 @@ Default output is `./exports/<title>-<timestamp>.html` under the session's
 working directory (which may be a git worktree). Use `--output` to place it
 elsewhere.
 
-When `--format` lists more than one format (e.g. `--format md,html`), every
-format is written from a single session pass. With `--output base` (no
-extension) each format writes `base.json`, `base.md`, or `base.html` — never
-a double extension like `base.md.md`. The TUI toast lists every exported
-file ("N files exported: ...").
+### Export formats
+
+`--format` picks one or more of `html`, `md`, `json` (comma-separated,
+default `html`). Every format is written from a single session pass.
+
+| Format | Contents | When to use |
+|--------|----------|-------------|
+| `html` (default) | One self-contained file: inlined CSS/JS/theme, images embedded as data URIs, opens in any browser | Reading, sharing, archiving a conversation |
+| `md` | Transcript: `# title`, session/model header, `## <n> · role · time` per turn, reasoning as `> **Reasoning**` blockquotes, tool calls with status and fenced output | Notes, diffs in PRs, quick review |
+| `json` | Full structured data: `meta`, `messages[].items[]` (text, tool, input/output, diff, attachments), `stats` | Scripting, `lesson-from-session` tutorials, anything that parses |
+
+Reasoning blocks are included by default in every format; use
+`--no-include-reasoning` to drop them.
+
+With `--output base` (no extension) each format writes `base.json`,
+`base.md`, or `base.html` — never a double extension like `base.md.md`. The
+TUI toast lists every exported file ("N files exported: ...").
+
+```json
+{
+  "meta": { "id": "ses_...", "title": "...", "model": { "providerID": "...", "id": "..." }, "tokens": { "input": 0, "output": 0 } },
+  "messages": [{ "role": "user", "items": [{ "kind": "text", "text": "..." }] }],
+  "stats": { "messages": 0, "tools": 0, "errors": 0, "redactions": 0 }
+}
+```
 
 ### `/export-html` (legacy, prompt-based)
 
@@ -151,10 +171,9 @@ plugin-tests/export-html-v2-native.test.ts # V2-native tool payloads + attachmen
 plugin-tests/export-session.test.ts  # command parser + no-append behavior
 plugin-tests/export-format.test.ts   # JSON/Markdown writers
 plugin-tests/export-tui.test.ts      # TUI status watcher + toasts
-.opencode/skills/lesson-from-session/  # skill: SKILL.md + scripts (digest/render/verify/tutorial)
-```
 plugin-tests/open-report.test.ts     # browser command mapping
 plugin-tests/fixtures/               # test fixtures
+.opencode/skills/lesson-from-session/  # skill: SKILL.md + scripts (digest/render/verify/tutorial)
 command/export-html.md               # legacy /export-html slash command
 ```
 
