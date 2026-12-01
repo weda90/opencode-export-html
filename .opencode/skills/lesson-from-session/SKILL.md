@@ -1,9 +1,9 @@
 ---
-name: tutorial-from-session
+name: lesson-from-session
 description: Produce a learner-driven manual replaying a session's tool calls. Input: a session export (JSON preferred). Output: tutorials/<slug>.md at project root, verified with VERDICT PASS. This skill writes the file — do not answer with only a description of the process.
 ---
 
-# Tutorial From Session
+# Lesson From Session
 
 **What it does:** turns a session export into `tutorials/<slug>.md` at the project root. Each tool call becomes one step, replayed in order with its full command and output. Prose is yours; commands, file contents, and output are not.
 
@@ -15,7 +15,7 @@ mine the export → pick the beats → pull exact text → write the lesson → 
 
 | | |
 |---|---|
-| **Input** | A session export: `session.json` (preferred) or `session.md` |
+| **Input** | A session export: `session.json` (preferred), `session.md`, or `session.html` |
 | **Output** | `tutorials/<slug>.md` at the project root |
 | **Done** | file exists **and** `verify.mjs` prints `VERDICT PASS` |
 
@@ -27,7 +27,7 @@ Run exactly these four steps. The only thing you choose is the output path.
 
 1. **Export** (tool call, not a shell command):
    ```
-   export_session({ format: "json", output: "<tmp>/session" })
+   export_session({ format: "json", output: "exports/<slug>" })
    ```
    Prefer JSON — it keeps full write/edit input. Markdown drops non-shell input (`write`/`edit` show only `$ {`).
 
@@ -35,7 +35,7 @@ Run exactly these four steps. The only thing you choose is the output path.
    ```
    bash <skill>/tutorial.sh <session.json> <out.md> [title]
    ```
-   where `<skill>` = `.opencode/skills/tutorial-from-session/scripts` and `<out.md>` = `tutorials/<slug>.md` at project root unless you name another path.
+   where `<skill>` = `.opencode/skills/lesson-from-session/scripts` and `<out.md>` = `tutorials/<slug>.md` at project root unless you name another path.
 
 3. **Read VERDICT.** On `FAIL`, fix `<out.md>` at the line numbers shown and rerun step 2. Do not edit the session.
 
@@ -43,11 +43,21 @@ Run exactly these four steps. The only thing you choose is the output path.
 
 ## Supported exports
 
+Plugin formats (pass to `export_session` `format`):
+
 | Format | Notes |
 |---|---|
-| `export-json` | this repo's JSON export — full input/output preserved (preferred) |
+| `json` | full input/output preserved (preferred) |
+| `md` | `## N · role · HH:MM` + `**Tool \`x\`** — status` + fences |
+| `html` | single-file offline report (default) |
+
+Shapes the parser detects (auto-detected from content):
+
+| Shape | Notes |
+|---|---|
+| `export-json` | this repo's JSON export |
 | `json` | `/export` JSON: `{messages:[…]}`, `{parts:[{type:"tool"}]}`, or an array |
-| `export-md` | this repo's MD: `## N · role · HH:MM` + `**Tool \`x\`** — status` + fences |
+| `export-md` | this repo's MD export |
 | `markdown` | `## User` / `## Assistant` + fenced blocks; shell fence = command |
 | `dsh-html` | `<article class="turn">` + `<section class="tool">` |
 
@@ -81,7 +91,7 @@ The scripts print `format  json · 81 turns · 74 tool calls` so a wrong guess i
 ## Verify
 
 ```
-node scripts/verify.mjs <lesson.md> <session.{html,json,md}>
+node <skill>/scripts/verify.mjs <lesson.md> <session.{html,json,md}>
 ```
 
 Fails on: a command that never ran, a heredoc standing in for a file the session wrote with an editor tool, any output line not verbatim in some tool output. Exit code 1 = findings to fix; exit code 2 = export unparseable, nothing checked.
