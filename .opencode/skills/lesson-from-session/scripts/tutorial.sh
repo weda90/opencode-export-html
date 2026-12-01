@@ -82,9 +82,11 @@ if [ -n "$PARTS" ]; then
   OUT_DIR="$(dirname "$OUT")"
   [ "$OUT_DIR" = "." ] && OUT_DIR=""
   PART_BASE="$(basename "$OUT_BASE")"
+  TITLE_RAW="${TITLE:-${OUT_BASE##*/}}"
+  TITLE_YAML="$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$TITLE_RAW")"
   {
     echo "---"
-    echo "title: ${TITLE:-${OUT_BASE##*/}}"
+    echo "title: $TITLE_YAML"
     echo "session: $SESSION"
     echo "parts: $PARTS"
     echo "---"

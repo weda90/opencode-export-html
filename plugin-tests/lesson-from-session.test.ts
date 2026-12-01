@@ -263,4 +263,60 @@ describe("lesson-from-session: turn range (--from/--to) and chunking (--parts)",
     expect(index).toContain("parts: 3");
     expect(index).toContain("out-01.md");
   });
+
+  it("tutorial.sh --parts N with title containing colon produces valid YAML front matter", () => {
+    const dir = join(tmpdir(), "lesson-colon-" + Date.now()); mkdirSync(dir, { recursive: true });
+    const session = join(dir, "session.json");
+    writeFileSync(session, sessionN(6));
+    const out = join(dir, "out.md");
+    const title = "T05: Device Pairing Flow";
+    const res = spawnSync("bash", [TUTORIAL, "--parts", "2", session, out, title]);
+    expect(res.status).toBe(0);
+    expect(res.stdout.toString().match(/VERDICT PASS/g)).toHaveLength(2);
+    const parts = ["out-01.md", "out-02.md"];
+    for (const p of parts) {
+      const content = readFileSync(join(dir, p), "utf8");
+      // Title must be quoted in YAML front matter
+      expect(content).toContain('title: "T05: Device Pairing Flow"');
+    }
+    const index = readFileSync(out, "utf8");
+    expect(index).toContain('title: "T05: Device Pairing Flow"');
+  });
+
+  it("render.mjs with title containing colon produces valid YAML front matter", () => {
+    const dir = join(tmpdir(), "render-colon-" + Date.now()); mkdirSync(dir, { recursive: true });
+    const model = join(dir, "model.json");
+    writeFileSync(model, JSON.stringify({
+      source: "session.json",
+      turns: [
+        {
+          role: "assistant",
+          prose: "",
+          tools: [
+            {
+              name: "bash",
+              summary: "cmd1",
+              status: "completed",
+              tier: "summary",
+              filePath: "",
+              diff: "",
+              additions: null,
+              deletions: null,
+              title: "",
+              input: [{ body: "cmd1" }],
+              output: [{ body: "out1" }],
+              content: ""
+            }
+          ]
+        }
+      ]
+    }));
+    const out = join(dir, "lesson.md");
+    const title = "T04: Driver and Truck CRUD (Admin API)";
+    const RENDER = join(import.meta.dir, "../.opencode/skills/lesson-from-session/scripts/render.mjs");
+    const res = spawnSync("node", [RENDER, model, out, title]);
+    expect(res.status).toBe(0);
+    const content = readFileSync(out, "utf8");
+    expect(content).toContain('title: "T04: Driver and Truck CRUD (Admin API)"');
+  });
 });

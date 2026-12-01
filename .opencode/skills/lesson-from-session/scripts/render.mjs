@@ -168,7 +168,7 @@ const rangeLine = model.range && (model.range.from || model.range.to)
   : null;
 const md = [
   '---',
-  'title: ' + title,
+  'title: ' + JSON.stringify(title),
   'session: ' + sessionRef,
   ...(rangeLine ? [rangeLine] : []),
   '---',
