@@ -1,6 +1,6 @@
 # opencode-export-session
 
-An [OpenCode](https://opencode.ai) plugin that exports the current conversation to a single, offline-portable HTML report. All CSS/JS/theme are inlined and local images are embedded as data URIs, so the file is self-contained and opens in any browser.
+An [OpenCode](https://opencode.ai) plugin that exports the current conversation to a single, offline-portable report (HTML by default, plus Markdown and JSON). All CSS/JS/theme are inlined and local images are embedded as data URIs, so the HTML file is self-contained and opens in any browser.
 
 ## Features
 
@@ -13,6 +13,7 @@ An [OpenCode](https://opencode.ai) plugin that exports the current conversation 
 - **TUI progress and browser open:** the TUI companion shows an `Exporting session...` toast, then the saved path, and opens the report.
 - **Full history after compaction:** the exporter reads the stored transcript instead of only the active post-compaction context.
 - **Self-exclusion** — legacy `/export-html` invocations (the command prompt and `export_session`/`export_html` tool calls) are stripped from the report, so exports never contain themselves.
+- **Lesson-from-session skill** — bundled in `.opencode/skills/lesson-from-session`, turns an export into `tutorials/<slug>.md` with every command and output verified verbatim against the session.
 - **Themes** — `light`, `dark`, or `auto`.
 
 ## Versions
@@ -38,6 +39,7 @@ cp plugins/export-html.ts ~/.config/opencode/plugins/export-html/index.ts
 cp plugins/export-html-tui.ts ~/.config/opencode/plugins/export-html/tui.ts
 cp plugins/export-html-tui-run.ts ~/.config/opencode/plugins/export-html/export-html-tui-run.ts
 cp plugins/open-report.ts ~/.config/opencode/plugins/export-html/open-report.ts
+cp -R .opencode/skills/lesson-from-session ~/.config/opencode/skills/
 ```
 
 Add it to the `plugins` array in `~/.config/opencode/opencode.jsonc`:
@@ -112,6 +114,19 @@ The `export_session` tool remains available to the model with the same options a
 JSON tool inputs. Default output is `./exports/<title>-<timestamp>.html`, or
 whichever path the tool caller provides. The tool does not open the report.
 
+### Skill: `lesson-from-session`
+
+Turn an export into a learner-driven tutorial at `tutorials/<slug>.md`, verified
+line-by-line against the session. JSON is preferred (Markdown drops non-shell
+input).
+
+```bash
+export_session({ format: "json", output: "exports/<slug>" })
+bash .opencode/skills/lesson-from-session/scripts/tutorial.sh exports/<slug>.json tutorials/<slug>.md "Title"
+node .opencode/skills/lesson-from-session/scripts/verify.mjs tutorials/<slug>.md exports/<slug>.json
+```
+
+Done = the file exists **and** the verifier prints `VERDICT PASS`.
 ## Development
 
 ```bash
@@ -134,7 +149,10 @@ plugin-tests/export-html-v2.test.ts  # V2 plugin shape
 plugin-tests/export-html-v2adapter.test.ts # V2 message adapter
 plugin-tests/export-html-v2-native.test.ts # V2-native tool payloads + attachments
 plugin-tests/export-session.test.ts  # command parser + no-append behavior
+plugin-tests/export-format.test.ts   # JSON/Markdown writers
 plugin-tests/export-tui.test.ts      # TUI status watcher + toasts
+.opencode/skills/lesson-from-session/  # skill: SKILL.md + scripts (digest/render/verify/tutorial)
+```
 plugin-tests/open-report.test.ts     # browser command mapping
 plugin-tests/fixtures/               # test fixtures
 command/export-html.md               # legacy /export-html slash command
