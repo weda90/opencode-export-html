@@ -1,4 +1,4 @@
-# opencode-export-html
+# opencode-export-session
 
 An [OpenCode](https://opencode.ai) plugin that exports the current conversation to a single, offline-portable HTML report. All CSS/JS/theme are inlined and local images are embedded as data URIs, so the file is self-contained and opens in any browser.
 
