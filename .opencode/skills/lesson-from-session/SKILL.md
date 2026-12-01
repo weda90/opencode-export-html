@@ -36,8 +36,12 @@ Run exactly these four steps. The only thing you choose is the output path.
    bash <skill>/tutorial.sh <session.json> <out.md> [title]
    ```
    where `<skill>` = `.opencode/skills/lesson-from-session/scripts` and `<out.md>` = `docs/tutorials/<TID>-<slug>.md` unless you name another path.
+   - `--from T95 --to T120`: only render/verify turns 95–120 (useful for resuming).
+   - `--parts N`: split a long session into N turn ranges, writing `<out>-01.md` … `<out>-NN.md` plus an `<out.md>` index. Every part is verified independently.
 
 3. **Read VERDICT.** On `FAIL`, fix `<out.md>` at the line numbers shown and rerun step 2. Do not edit the session.
+
+**Never hand-write a tutorial.** The file must be produced by `tutorial.sh` from the session export so every command and output is verbatim. `verify.mjs` now also rejects a lesson whose header step count doesn't match its `## Step` headings, or whose last fence is never closed (a truncated file). If a session is too long for one readable file, use `--parts` — do not split or truncate by hand.
 
 4. **Reply** with the output path and the PASS line. Done = file exists AND `VERDICT PASS`.
 

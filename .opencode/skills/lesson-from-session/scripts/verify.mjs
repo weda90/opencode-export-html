@@ -26,6 +26,9 @@ if (!lessonPath || !sessionPath) {
 
 const shellTools = new Set((flag('shell-tools', SHELL_TOOLS.join(',')) ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
 const editTools = new Set((flag('edit-tools', EDIT_TOOLS.join(',')) ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+const from = flag('from', null);
+const to = flag('to', null);
+const turnNum = (id) => Number(String(id).replace(/^T/, '').split('.')[0]);
 
 let parsed;
 try {
@@ -47,6 +50,8 @@ for (const [t, turn] of turns.entries()) {
   for (const [k, tool] of turn.tools.entries()) {
     if (!okStatus(tool.status)) continue;
     const id = `T${t + 1}.${k + 1}`;
+    const tn = turnNum(id);
+    if ((from && tn < turnNum(from)) || (to && tn > turnNum(to))) continue;
     if (shellTools.has(tool.name)) commands.push({ id, cmd: norm(commandOf(tool)) });
     if (editTools.has(tool.name)) {
       const input = tool.input.map((r) => r.body).join('\n');
@@ -63,7 +68,7 @@ for (const [t, turn] of turns.entries()) {
 }
 
 const toolCount = turns.reduce((n, t) => n + t.tools.length, 0);
-const header = [`lesson   ${lessonPath}`, `session  ${sessionPath}`, `format   ${format} · ${turns.length} turn(s) · ${toolCount} tool call(s)`, ''];
+const header = [`lesson   ${lessonPath}`, `session  ${sessionPath}`, `format   ${format} · ${turns.length} turn(s) · ${toolCount} tool call(s)` + (from || to ? ` · range ${from || 'start'}-${to || 'end'}` : ''), ''];
 
 if (format === 'unknown') {
   console.log(header.join('\n'));
@@ -117,6 +122,42 @@ const isSetup = (b) => /prereq|before you start|setup/i.test(b.section);
 const claimsOutput = (b) => /^text|^console|^txt|^output/i.test(b.lang) || /\boutput\b/i.test(b.above);
 const fails = [];
 const warns = [];
+
+// structural: header step claim vs actual ## Step count
+// Only count ## Step headings that are real section headings — lines inside a
+// fenced block (terminal output) can contain look-alikes and must not count.
+let actual = 0;
+let inFence = false;
+for (const raw of lines) {
+  if (/^(`{3,})/.test(raw)) { inFence = !inFence; continue; }
+  if (!inFence && /^## Step /.test(raw)) actual++;
+}
+const claimed = (md.match(/Steps in this manual:\s*(\d+)/) ?? [])[1];
+if (claimed && Number(claimed) !== actual) {
+  fails.push({ line: 1, kind: 'structural', msg: `header claims ${claimed} steps but file has ${actual} ## Step headings`, text: `Steps in this manual: ${claimed}` });
+}
+
+// structural: front-matter session file should exist (absolute path, lesson dir, or docs/sessions/)
+const fmSession = (md.match(/^session:\s*(.+)$/m) ?? [])[1]?.trim();
+if (fmSession) {
+  const base = fmSession.split('/').pop();
+  const lessonDir = lessonPath.split('/').slice(0, -1).join('/');
+  const docsRoot = lessonDir ? lessonDir.split('/').slice(0, -1).join('/') : '';
+  const candidates = [];
+  if (fmSession.startsWith('/')) candidates.push(fmSession);
+  else {
+    candidates.push(fmSession);
+    if (lessonDir) candidates.push(lessonDir + '/' + fmSession);
+  }
+  if (docsRoot) candidates.push(docsRoot + '/sessions/' + base);
+  const exists = candidates.some((p) => { try { readFileSync(p, 'utf8'); return true; } catch { return false; } });
+  if (!exists) warns.push({ line: 1, kind: 'structural', msg: `session file referenced in front-matter not found: ${fmSession}`, text: fmSession });
+}
+
+// structural: a fence opened but never closed is a dangling/truncated tutorial
+if (open) {
+  fails.push({ line: open.start, kind: 'structural', msg: `fence opened at line ${open.start} is never closed (dangling at EOF)`, text: open.lang || '(no lang)' });
+}
 let checkedCommands = 0;
 let checkedLines = 0;
 let order = -1;

@@ -190,3 +190,77 @@ export const hello = "world"
     expect(res.stdout.toString()).toContain("VERDICT PASS");
   });
 });
+
+describe("lesson-from-session: turn range (--from/--to) and chunking (--parts)", () => {
+  const VERIFY = join(import.meta.dir, "../.opencode/skills/lesson-from-session/scripts/verify.mjs");
+  const TUTORIAL = join(import.meta.dir, "../.opencode/skills/lesson-from-session/scripts/tutorial.sh");
+
+  const turn = (n: number) => ({
+    role: "assistant",
+    items: [{ kind: "tool", tool: "bash", input: { command: `cmd${n}` }, output: `out${n}`, status: "completed" }],
+  });
+  const sessionN = (n: number) => JSON.stringify({ messages: Array.from({ length: n }, (_, i) => turn(i + 1)) });
+
+  const writeLesson = (dir: string, head: string, steps: Array<{ cmd: string; out: string }>, dangling = false) => {
+    const session = join(dir, "session.json");
+    const lessonPath = join(dir, "lesson.md");
+    const body = steps.map((s, i) =>
+      `## Step ${i + 1}: Run command\n\n\`\`\`bash\n${s.cmd}\n\`\`\`\n\n\`\`\`text\n${s.out}\n\`\`\`\n`,
+    ).join("\n");
+    const fence = dangling ? "\n\`\`\`bash\nunclosed\n" : "";
+    writeFileSync(lessonPath, `Steps in this manual: ${steps.length}\n\n## Steps\n\n${body}${fence}`);
+    return { session, lessonPath };
+  };
+
+  it("verify --from/--to scopes command checking to that range", () => {
+    const dir = join(tmpdir(), "lesson-range-" + Date.now()); mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "session.json"), sessionN(6));
+    const { lessonPath } = writeLesson(dir, "", [{ cmd: "cmd3", out: "out3" }, { cmd: "cmd4", out: "out4" }, { cmd: "cmd5", out: "out5" }]);
+    const res = spawnSync("node", [VERIFY, lessonPath, join(dir, "session.json"), "--from", "T3", "--to", "T5"]);
+    expect(res.status).toBe(0);
+    expect(res.stdout.toString()).toContain("VERDICT PASS");
+    expect(res.stdout.toString()).toContain("range T3-T5");
+  });
+
+  it("verify reports step-count mismatch between header and body", () => {
+    const dir = join(tmpdir(), "lesson-count-" + Date.now()); mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "session.json"), sessionN(6));
+    // body has 3 steps but header claims 6
+    const { lessonPath } = writeLesson(dir, "", [{ cmd: "cmd1", out: "out1" }, { cmd: "cmd2", out: "out2" }, { cmd: "cmd3", out: "out3" }]);
+    const raw = readFileSync(lessonPath, "utf8").replace("Steps in this manual: 3", "Steps in this manual: 6");
+    writeFileSync(lessonPath, raw);
+    const res = spawnSync("node", [VERIFY, lessonPath, join(dir, "session.json")]);
+    expect(res.status).toBe(1);
+    expect(res.stdout.toString()).toContain("header claims 6 steps but file has 3");
+    expect(res.stdout.toString()).toContain("VERDICT FAIL");
+  });
+
+  it("verify reports a dangling (unclosed) fence at EOF", () => {
+    const dir = join(tmpdir(), "lesson-dangle-" + Date.now()); mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "session.json"), sessionN(3));
+    const { lessonPath } = writeLesson(dir, "", [{ cmd: "cmd1", out: "out1" }], true);
+    const res = spawnSync("node", [VERIFY, lessonPath, join(dir, "session.json")]);
+    expect(res.status).toBe(1);
+    expect(res.stdout.toString()).toContain("never closed");
+    expect(res.stdout.toString()).toContain("VERDICT FAIL");
+  });
+
+  it("tutorial.sh --parts N writes an index plus one verified file per part", () => {
+    const dir = join(tmpdir(), "lesson-parts-" + Date.now()); mkdirSync(dir, { recursive: true });
+    const session = join(dir, "session.json");
+    writeFileSync(session, sessionN(9));
+    const out = join(dir, "out.md");
+    const title = "Lesson Parts";
+    const res = spawnSync("bash", [TUTORIAL, "--parts", "3", session, out, title]);
+    expect(res.status).toBe(0);
+    expect(res.stdout.toString().match(/VERDICT PASS/g)).toHaveLength(3);
+    expect(res.stdout.toString()).toContain("== OK: " + out + " (index over 3 parts)");
+    const parts = ["out-01.md", "out-02.md", "out-03.md"];
+    for (const p of parts) {
+      expect(readFileSync(join(dir, p), "utf8").length).toBeGreaterThan(0);
+    }
+    const index = readFileSync(out, "utf8");
+    expect(index).toContain("parts: 3");
+    expect(index).toContain("out-01.md");
+  });
+});

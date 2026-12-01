@@ -146,7 +146,14 @@ bash .opencode/skills/lesson-from-session/scripts/tutorial.sh docs/sessions/<slu
 node .opencode/skills/lesson-from-session/scripts/verify.mjs docs/tutorials/<slug>.md docs/sessions/<slug>-session.html
 ```
 
-Done = the file exists **and** the verifier prints `VERDICT PASS`.
+Long sessions: split into verified parts with `--parts N`, which writes
+`<slug>-01.md` … `<slug>-NN.md` plus an index `<slug>.md`:
+```bash
+bash .opencode/skills/lesson-from-session/scripts/tutorial.sh --parts 5 docs/sessions/<slug>-session.html docs/tutorials/<slug>.md "Title"
+```
+Or render one turn range with `--from T95 --to T120`.
+
+Done = the file exists **and** the verifier prints `VERDICT PASS` (for `--parts`, every part prints `VERDICT PASS`).
 ## Development
 
 ```bash

@@ -155,10 +155,14 @@ const excludedLine = (excluded.failed + excluded.pending + excluded.git)
   ? 'Steps excluded: ' + excluded.failed + ' failed · ' + excluded.pending + ' pending · ' + excluded.git + ' read-only git (use --include-git to keep them).'
   : '';
 
+const rangeLine = model.range && (model.range.from || model.range.to)
+  ? 'range: ' + (model.range.from || 'start') + '-' + (model.range.to || 'end')
+  : null;
 const md = [
   '---',
   'title: ' + title,
   'session: ' + sessionRef,
+  ...(rangeLine ? [rangeLine] : []),
   '---',
   '',
   '# ' + title,

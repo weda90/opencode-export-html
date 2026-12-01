@@ -53,7 +53,11 @@ for (const tool of all) counts[tool.name] = (counts[tool.name] ?? 0) + 1;
 const turnOnly = flag('turn', null);
 if (turnOnly && !toolsFlag) tools = Object.keys(counts);
 
-const inRange = (id) => (!from || id.slice(1).split('.')[0] >= from.slice(1)) && (!to || id.slice(1).split('.')[0] <= to.slice(1));
+const turnNum = (id) => Number(String(id).replace(/^T/, '').split('.')[0]);
+const inRange = (id) => {
+  const n = turnNum(id);
+  return (!from || n >= turnNum(from)) && (!to || n <= turnNum(to));
+};
 const isShell = (tool) => shellSet.has(tool.name);
 const targetOf = (tool) => {
   const input = tool.input.map((r) => r.body).join('\n');
@@ -122,10 +126,12 @@ const result = lines.join('\n');
 
 // normalized model for render / verify: one stable shape whatever the source
 if (jsonOut) {
+  const keptTurns = turns.filter((_, t) => inRange(`T${t + 1}`));
   const model = {
     format,
     source: file,
-    turns: turns.map((turn) => ({
+    range: { from: from || null, to: to || null },
+    turns: keptTurns.map((turn) => ({
       role: turn.role,
       prose: turn.prose,
       tools: turn.tools.map((tool) => ({
@@ -145,7 +151,7 @@ if (jsonOut) {
     })),
   };
   writeFileSync(jsonOut, JSON.stringify(model, null, 2));
-  console.log(`${file.split('/').pop()} → ${jsonOut}  ${model.turns.reduce((n, t) => n + t.tools.length)} tool calls  ${Buffer.byteLength(JSON.stringify(model))}B`);
+  console.log(`${file.split('/').pop()} → ${jsonOut}  ${keptTurns.length} turn(s) · ${model.turns.reduce((n, t) => n + t.tools.length)} tool call(s)  ${Buffer.byteLength(JSON.stringify(model))}B`);
 }
 
 if (turnOnly && lines.length <= 5) {
@@ -154,6 +160,6 @@ if (turnOnly && lines.length <= 5) {
 if (outFile) {
   writeFileSync(outFile, result);
   console.log(`${file.split('/').pop()} → ${outFile}  ${result.split('\n').length} lines  ${Buffer.byteLength(result)}B`);
-} else {
+} else if (!jsonOut) {
   process.stdout.write(result);
 }
