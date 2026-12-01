@@ -1362,6 +1362,18 @@ export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: st
         baseItem.filePath = it.filePath
         baseItem.additions = it.additions
         baseItem.deletions = it.deletions
+        if (it.content !== undefined && it.content !== "") {
+          baseItem.content = it.content
+        }
+        if (it.attachments && it.attachments.length) {
+          baseItem.attachments = it.attachments.map(a => ({
+            kind: a.kind,
+            mime: a.mime,
+            filename: a.filename,
+            url: a.url,
+            dataUri: a.dataUri,
+          }))
+        }
       } else if (it.kind === "file") {
         baseItem.mime = it.mime
         baseItem.filename = it.filename
@@ -1461,27 +1473,42 @@ export async function writeMd(conv: Conversation, opts: ExportOptions, cwd: stri
       } else if (it.kind === "tool") {
         lines.push(`**Tool \`${escapeMdInline(it.tool)}\`** — ${escapeMdInline(it.status)}`)
         lines.push("")
-        const shellCmd = toolToShellCommand(it.tool, it.input)
-        const cmdText = shellCmd ?? (it.title ? String(it.title) : it.input.split("\n")[0]?.slice(0, 120) ?? "")
-        lines.push("```bash")
-        lines.push(`$ ${escapeMdInline(cmdText)}`)
-        lines.push("```")
-        lines.push("")
-        if (it.diff) {
-          lines.push("```diff")
-          lines.push(escapeMdInline(it.diff))
-          lines.push("```")
-          lines.push("")
-        } else if (it.output != null && it.output !== "") {
-          lines.push("```text")
-          lines.push(escapeMdInline(it.output))
-          lines.push("```")
-          lines.push("")
-        } else if (it.content != null && it.content !== "") {
-          lines.push("```text")
+        // For write/create tools with content, show the file content with proper language
+        if ((it.tool === "write" || it.tool === "create") && it.content != null && it.content !== "") {
+          const lang = it.filePath ? detectLanguage(it.filePath) : "text"
+          lines.push(`\`\`\`${lang}`)
           lines.push(escapeMdInline(it.content))
           lines.push("```")
           lines.push("")
+          if (it.output != null && it.output !== "") {
+            lines.push("```text")
+            lines.push(escapeMdInline(it.output))
+            lines.push("```")
+            lines.push("")
+          }
+        } else {
+          const shellCmd = toolToShellCommand(it.tool, it.input)
+          const cmdText = shellCmd ?? (it.title ? String(it.title) : it.input.split("\n")[0]?.slice(0, 120) ?? "")
+          lines.push("```bash")
+          lines.push(`$ ${escapeMdInline(cmdText)}`)
+          lines.push("```")
+          lines.push("")
+          if (it.diff) {
+            lines.push("```diff")
+            lines.push(escapeMdInline(it.diff))
+            lines.push("```")
+            lines.push("")
+          } else if (it.output != null && it.output !== "") {
+            lines.push("```text")
+            lines.push(escapeMdInline(it.output))
+            lines.push("```")
+            lines.push("")
+          } else if (it.content != null && it.content !== "") {
+            lines.push("```text")
+            lines.push(escapeMdInline(it.content))
+            lines.push("```")
+            lines.push("")
+          }
         }
       } else if (it.kind === "annotation") {
         lines.push(`*${it.text}*`)
@@ -1540,10 +1567,15 @@ function toolContent(st: any): { output: string; attachments: FileRender[] } {
 function toolStateToLegacy(name: string, st: any): { tool: string; state: any; attachments: FileRender[] } {
   const status = st?.status
   const { output, attachments } = toolContent(st)
+  // For write/create tools, preserve the file content from input.content
+  let content: string | undefined
+  if ((name === "write" || name === "create") && st.input && typeof st.input.content === "string") {
+    content = st.input.content
+  }
   if (status === "completed") {
     return {
       tool: name,
-      state: { status, input: st.input ?? {}, output, title: st.title, metadata: st.metadata, attachments },
+      state: { status, input: st.input ?? {}, output, title: st.title, metadata: st.metadata, attachments, content },
       attachments,
     }
   }
@@ -1552,11 +1584,11 @@ function toolStateToLegacy(name: string, st: any): { tool: string; state: any; a
     const message = typeof err === "string" ? err : (err?.data?.message ?? err?.message ?? JSON.stringify(err ?? null))
     return {
       tool: name,
-      state: { status, input: st.input ?? {}, error: message, output: output || undefined, attachments },
+      state: { status, input: st.input ?? {}, error: message, output: output || undefined, attachments, content },
       attachments,
     }
   }
-  return { tool: name, state: { status: "pending", input: st?.input ?? {}, attachments }, attachments }
+  return { tool: name, state: { status: "pending", input: st?.input ?? {}, attachments, content }, attachments }
 }
 
 export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; parts: V2Part[] }> {
