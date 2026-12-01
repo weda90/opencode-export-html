@@ -7,7 +7,7 @@ describe("export-html plugin V2 shape", () => {
     expect(typeof (mod as any)?.setup).toBe("function")
   })
 
-  test("setup registers export_html tool via ctx.tool.transform", async () => {
+  test("setup registers export_session tool via ctx.tool.transform", async () => {
     let editor: any = null
     const added: any[] = []
     const ctx: any = {
@@ -31,9 +31,12 @@ describe("export-html plugin V2 shape", () => {
       },
     }
     await (mod as any).setup(ctx)
-    const tool = added.find((t) => t.name === "export_html")
+    const tool = added.find((t) => t.name === "export_session")
     expect(tool).toBeDefined()
     expect(tool.description).toContain("HTML")
     expect(tool.input?.type).toBe("object")
+    // Legacy export_html tool should NOT be registered
+    const legacy = added.find((t) => t.name === "export_html")
+    expect(legacy).toBeUndefined()
   })
 })

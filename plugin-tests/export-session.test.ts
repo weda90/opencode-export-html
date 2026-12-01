@@ -131,9 +131,9 @@ async function withCtx(
 }
 
 describe("export-session command", () => {
-  test("setup registers export_html and export-session", async () => {
+  test("setup registers export_session and export-session", async () => {
     await withCtx(async (added) => {
-      expect(added.tools.map((tool) => tool.name)).toContain("export_html")
+      expect(added.tools.map((tool) => tool.name)).toContain("export_session")
       expect(added.commands.map((command) => command.name)).toContain("export-session")
     })
   })

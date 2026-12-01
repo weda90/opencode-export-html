@@ -12,7 +12,7 @@ An [OpenCode](https://opencode.ai) plugin that exports the current conversation 
 - **Direct command** — `/export-session` exports immediately without a prompt, a model turn, or a session entry.
 - **TUI progress and browser open:** the TUI companion shows an `Exporting session...` toast, then the saved path, and opens the report.
 - **Full history after compaction:** the exporter reads the stored transcript instead of only the active post-compaction context.
-- **Self-exclusion** — legacy `/export-html` invocations (the command prompt and `export_html` tool calls) are stripped from the report, so exports never contain themselves.
+- **Self-exclusion** — legacy `/export-html` invocations (the command prompt and `export_session`/`export_html` tool calls) are stripped from the report, so exports never contain themselves.
 - **Themes** — `light`, `dark`, or `auto`.
 
 ## Versions
@@ -50,7 +50,7 @@ Add it to the `plugins` array in `~/.config/opencode/opencode.jsonc`:
 
 ## Usage
 
-The plugin registers a direct command and an `export_html` tool. The legacy
+The plugin registers a direct command and an `export_session` tool. The legacy
 `/export-html` prompt command is a separate optional install.
 
 ### `/export-session` (direct, nothing appended)
@@ -93,7 +93,7 @@ file ("N files exported: ...").
 ### `/export-html` (legacy, prompt-based)
 
 > Deprecated. This command submits a prompt and adds a model turn plus an
-> `export_html` tool call to the session. Use `/export-session` instead.
+> `export_session` tool call to the session. Use `/export-session` instead.
 
 Install the old command only if you still need it:
 
@@ -108,7 +108,7 @@ Then:
 /export-html
 ```
 
-The `export_html` tool remains available to the model with the same options as
+The `export_session` tool remains available to the model with the same options as
 JSON tool inputs. Default output is `./exports/<title>-<timestamp>.html`, or
 whichever path the tool caller provides. The tool does not open the report.
 
