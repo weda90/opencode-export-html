@@ -13,7 +13,7 @@ An [OpenCode](https://opencode.ai) plugin that exports the current conversation 
 - **TUI progress and browser open:** the TUI companion shows an `Exporting session...` toast, then the saved path, and opens the report.
 - **Full history after compaction:** the exporter reads the stored transcript instead of only the active post-compaction context.
 - **Self-exclusion** — legacy `/export-html` invocations (the command prompt and `export_session`/`export_html` tool calls) are stripped from the report, so exports never contain themselves.
-- **Lesson-from-session skill** — bundled in `.opencode/skills/lesson-from-session`, turns an export into `tutorials/<slug>.md` with every command and output verified verbatim against the session.
+- **Lesson-from-session skill** — bundled in `.opencode/skills/lesson-from-session`, turns an export into `docs/tutorials/<slug>.md` with every command and output verified verbatim against the session.
 - **Themes** — `light`, `dark`, or `auto`.
 
 ## Versions
@@ -136,14 +136,14 @@ whichever path the tool caller provides. The tool does not open the report.
 
 ### Skill: `lesson-from-session`
 
-Turn an export into a learner-driven tutorial at `tutorials/<slug>.md`, verified
+Turn an export into a learner-driven tutorial at `docs/tutorials/<slug>.md`, verified
 line-by-line against the session. JSON is preferred (Markdown drops non-shell
 input).
 
 ```bash
 export_session({ format: "json", output: "exports/<slug>" })
-bash .opencode/skills/lesson-from-session/scripts/tutorial.sh exports/<slug>.json tutorials/<slug>.md "Title"
-node .opencode/skills/lesson-from-session/scripts/verify.mjs tutorials/<slug>.md exports/<slug>.json
+bash .opencode/skills/lesson-from-session/scripts/tutorial.sh docs/sessions/<slug>-session.html docs/tutorials/<slug>.md "Title"
+node .opencode/skills/lesson-from-session/scripts/verify.mjs docs/tutorials/<slug>.md docs/sessions/<slug>-session.html
 ```
 
 Done = the file exists **and** the verifier prints `VERDICT PASS`.

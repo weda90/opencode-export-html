@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo write - opencode export</title>
+<style>article.turn{margin:1rem 0}.markdown{font-family:sans-serif}.tool{margin:8px 0;border:1px solid #ccc}.tool-name{font-weight:bold}.tool-path{font-family:monospace}.tool-status.completed{color:green}.diffsrc{font-family:monospace;background:#f5f5f5;padding:8px;white-space:pre}</style>
+</head>
+<body>
+<article class="turn turn-user"><div class="markdown"><p>Write the file</p></div></article>
+<article class="turn turn-assistant"><div class="markdown"><p>Creating it now.</p></div>
+<section class="tool">
+<header><span class="tool-name">write</span><span class="tool-path">src/hello.ts</span><span class="tool-status completed">completed</span></header>
+<pre class="diffsrc" data-file="src/hello.ts">--- a/src/hello.ts
++++ b/src/hello.ts
+@@ -0,0 +1,2 @@
++export const hello = "world"
++</pre>
+</section>
+</article>
+</body>
+</html>

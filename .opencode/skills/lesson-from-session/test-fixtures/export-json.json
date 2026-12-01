@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "source": "opencode-export-html",
+  "meta": { "id": "ses_demo", "title": "Demo write", "model": { "providerID": "opencode", "id": "demo" } },
+  "stats": { "messages": 2, "tools": 1 },
+  "messages": [
+    { "role": "user", "items": [ { "id": "0-0", "kind": "text", "text": "Write the file", "html": "<p>Write the file</p>" } ] },
+    { "role": "assistant", "items": [
+      { "id": "1-0", "kind": "text", "text": "Creating it now.", "html": "<p>Creating it now.</p>" },
+      { "id": "1-1", "kind": "tool", "tool": "write", "title": "Write file", "status": "completed",
+        "command": "src/hello.ts", "input": "src/hello.ts",
+        "output": "Wrote file successfully.", "rawOutput": "Wrote file successfully.",
+        "diff": "--- a/src/hello.ts\n+++ b/src/hello.ts\n@@ -0,0 +1,2 @@\n+export const hello = \"world\"\n+",
+        "filePath": "src/hello.ts", "additions": 2, "deletions": 0,
+        "content": "export const hello = \"world\"\n" }
+    ] }
+  ]
+}

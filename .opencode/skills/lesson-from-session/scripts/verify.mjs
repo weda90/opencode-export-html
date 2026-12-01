@@ -5,7 +5,7 @@
 //
 //   node verify.mjs docs/tutorials/T03-serializers.md docs/sessions/T03-serializers-session.html
 //
-// Any supported export works (dsh-html, json, markdown). An export it cannot
+// Any supported export works (export-html, json, markdown). An export it cannot
 // parse exits 2 instead of passing: a checker that finds nothing must not
 // report success.
 
@@ -40,6 +40,7 @@ const { format, turns } = parsed;
 const commands = [];
 const outputs = [];
 const wrote = new Set();
+const writeToolsMissingContent = [];
 const OK = new Set(['', 'completed', 'success', 'ok', 'done']);
 const okStatus = (s) => OK.has(String(s || '').trim().toLowerCase());
 for (const [t, turn] of turns.entries()) {
@@ -52,6 +53,10 @@ for (const [t, turn] of turns.entries()) {
       const path = (input.match(/"(?:path|filePath|file)"\s*:\s*"([^"]+)"/) ?? [])[1]
         ?? (tool.summary.startsWith('/') ? tool.summary : '');
       if (path) wrote.add(path);
+      // Validate write/create tools have content
+      if (/^(write|create)$/i.test(tool.name) && (!tool.content || !tool.content.trim())) {
+        writeToolsMissingContent.push({ id, path: tool.summary || path, tool });
+      }
     }
     for (const r of tool.output) outputs.push({ id, body: norm(r.body) });
   }
@@ -62,7 +67,7 @@ const header = [`lesson   ${lessonPath}`, `session  ${sessionPath}`, `format   $
 
 if (format === 'unknown') {
   console.log(header.join('\n'));
-  console.log('this export is not a supported format (dsh-html | json | markdown).');
+  console.log('this export is not a supported format (export-html | json | markdown).');
   console.log('extract the steps by hand (rg over the export) instead of claiming a pass.');
   console.log('');
   console.log('VERDICT FAIL');
@@ -71,6 +76,17 @@ if (format === 'unknown') {
 if (!commands.length && !outputs.length) {
   console.log(header.join('\n'));
   console.log('the export was parsed but contained 0 commands and 0 outputs — nothing to check.');
+  console.log('');
+  console.log('VERDICT FAIL');
+  process.exit(2);
+}
+
+// Check for write/create tools missing content
+if (writeToolsMissingContent.length) {
+  console.log(header.join('\n'));
+  for (const wtc of writeToolsMissingContent) {
+    console.log(`FAIL  write/create tool ${wtc.id} (${wtc.path}) has no content in the export`);
+  }
   console.log('');
   console.log('VERDICT FAIL');
   process.exit(2);

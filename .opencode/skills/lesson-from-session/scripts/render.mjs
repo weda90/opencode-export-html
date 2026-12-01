@@ -101,8 +101,12 @@ for (const turn of model.turns) {
       }
       blocks.push('## Step ' + stepNo + ': Run command' + parts.join(''));
     } else if (isWrite(tool)) {
-      const j = parseJsonInput(tool.input.join('\n'));
-      const content = (j && typeof j.content === 'string') ? j.content : tool.input.join('\n');
+      // Prefer tool.content (extracted by the parser) over parsing input
+      const content = tool.content && tool.content.trim() ? tool.content
+        : (() => {
+            const j = parseJsonInput(tool.input.join('\n'));
+            return (j && typeof j.content === 'string') ? j.content : tool.input.join('\n');
+          })();
       if (path) parts.push('\nFile: ' + BT + path + BT);
       parts.push('\n' + fence('', content, ticksFor(content)));
       blocks.push('## Step ' + stepNo + ': Create ' + BT + (path || 'file') + BT + parts.join(''));

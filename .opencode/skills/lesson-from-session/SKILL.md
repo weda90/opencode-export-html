@@ -1,11 +1,11 @@
 ---
 name: lesson-from-session
-description: Produce a learner-driven manual replaying a session's tool calls. Input: a session export (JSON preferred). Output: tutorials/<slug>.md at project root, verified with VERDICT PASS. This skill writes the file — do not answer with only a description of the process.
+description: Produce a learner-driven manual replaying a session's tool calls. Input: a session export (JSON preferred). Output: docs/tutorials/<TID>-<slug>.md, verified with VERDICT PASS. This skill writes the file — do not answer with only a description of the process.
 ---
 
 # Lesson From Session
 
-**What it does:** turns a session export into `tutorials/<slug>.md` at the project root. Each tool call becomes one step, replayed in order with its full command and output. Prose is yours; commands, file contents, and output are not.
+**What it does:** turns a session export into `docs/tutorials/<TID>-<slug>.md`. Each tool call becomes one step, replayed in order with its full command and output. Prose is yours; commands, file contents, and output are not.
 
 ```
 mine the export → pick the beats → pull exact text → write the lesson → verify → shape
@@ -16,7 +16,7 @@ mine the export → pick the beats → pull exact text → write the lesson → 
 | | |
 |---|---|
 | **Input** | A session export: `session.json` (preferred), `session.md`, or `session.html` |
-| **Output** | `tutorials/<slug>.md` at the project root |
+| **Output** | `docs/tutorials/<TID>-<slug>.md` |
 | **Done** | file exists **and** `verify.mjs` prints `VERDICT PASS` |
 
 If the export parses to `unknown · 0 turns · 0 tool calls`, switch formats (JSON ↔ MD) — never end the turn with a question about the export.
@@ -35,7 +35,7 @@ Run exactly these four steps. The only thing you choose is the output path.
    ```
    bash <skill>/tutorial.sh <session.json> <out.md> [title]
    ```
-   where `<skill>` = `.opencode/skills/lesson-from-session/scripts` and `<out.md>` = `tutorials/<slug>.md` at project root unless you name another path.
+   where `<skill>` = `.opencode/skills/lesson-from-session/scripts` and `<out.md>` = `docs/tutorials/<TID>-<slug>.md` unless you name another path.
 
 3. **Read VERDICT.** On `FAIL`, fix `<out.md>` at the line numbers shown and rerun step 2. Do not edit the session.
 
@@ -59,7 +59,7 @@ Shapes the parser detects (auto-detected from content):
 | `json` | `/export` JSON: `{messages:[…]}`, `{parts:[{type:"tool"}]}`, or an array |
 | `export-md` | this repo's MD export |
 | `markdown` | `## User` / `## Assistant` + fenced blocks; shell fence = command |
-| `dsh-html` | `<article class="turn">` + `<section class="tool">` |
+| `export-html` | `<article class="turn">` + `<section class="tool">` |
 
 The scripts print `format  json · 81 turns · 74 tool calls` so a wrong guess is visible. Anything unparseable exits 2 instead of passing.
 

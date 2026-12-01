@@ -1066,7 +1066,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
       } else if (it.kind === "tool") {
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
-        const isWrite = t.tool === "write" && t.content !== undefined
+        const isWrite = (t.tool === "write" || t.tool === "create") && t.content !== undefined
         const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
         const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
         const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"

@@ -1,6 +1,6 @@
 # agent.md
 
-Project: DSH session export plugin (HTML/Markdown/JSON). Owner is a learner: build AND teach.
+Project: OpenCode session export plugin (HTML/Markdown/JSON). Owner is a learner: build AND teach.
 Docs live in `./docs` = separate git worktree, branch `docs-tickets`, docs only (no code/binaries).
 
 ## ./docs layout

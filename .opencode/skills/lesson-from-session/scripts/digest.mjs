@@ -3,7 +3,7 @@
 // (or an agent) can actually read: what was asked, what was said, what ran,
 // what came back. Anchors (T12.3) are stable and follow document order.
 //
-// Works on dsh-html, json and markdown exports; the format is detected and
+// Works on export-html, json and markdown exports; the format is detected and
 // printed so a wrong guess is visible instead of silently empty.
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -140,6 +140,7 @@ if (jsonOut) {
         title: tool.title || '',
         input: tool.input.map((r) => r.body),
         output: tool.output.map((r) => r.body),
+        content: tool.content || '',
       })),
     })),
   };
