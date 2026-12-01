@@ -105,7 +105,7 @@ if [ -n "$PARTS" ]; then
       i=$((i + 1))
     done < "$RANGES_FILE"
     echo ""
-    echo "Run each part with:  bash tutorial.sh --from T$s --to T$e $SESSION $partFile \"$TITLE\""
+    echo "Run each part individually:  bash tutorial.sh --from T<start> --to T<end> $SESSION <part-file> \"$TITLE\""
   } > "$OUT"
 
   i=1

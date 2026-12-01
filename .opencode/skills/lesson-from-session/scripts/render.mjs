@@ -69,9 +69,13 @@ const summaryLines = [];
 const excluded = { failed: 0, pending: 0, git: 0 };
 
 for (const turn of model.turns) {
+  // Prose is narration attached to a step — only emit it if this turn
+  // actually produces a step, otherwise trailing wrap-up/meta prose is
+  // orphaned at the end of the manual (leaked session chatter).
+  let pendingProse = null;
   if (turn.prose) {
     const p = turn.prose.trim();
-    if (p) blocks.push('_' + p.replace(/\n/g, ' ') + '_');
+    if (p) pendingProse = '_' + p.replace(/\n/g, ' ') + '_';
   }
   for (const tool of turn.tools) {
     if (!isOk(tool.status)) {
@@ -89,6 +93,10 @@ for (const turn of model.turns) {
     }
 
     stepNo++;
+    if (pendingProse) {
+      blocks.push(pendingProse);
+      pendingProse = null;
+    }
     const parts = [];
     const path = pathOf(tool);
 
