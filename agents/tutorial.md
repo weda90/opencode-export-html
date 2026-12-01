@@ -24,5 +24,5 @@ Write `docs/tutorials/<TID>-<slug>.md` from `docs/templates/TEMPLATE-lesson.md`.
 ## Verify before handing over
 - Every fenced `bash` command must appear in the export as a command that ran.
 - Every line in a `text`/`console` fence must appear verbatim in a tool output.
-- When the tooling is available: `node .opencode/skills/tutorial-from-session/scripts/verify.mjs <lesson> <session>` must report `VERDICT PASS`.
+- When the tooling is available: `node .opencode/skills/lesson-from-session/scripts/verify.mjs <lesson> <session>` must report `VERDICT PASS`.
 - Then read it aloud: the checker proves the text is true, never that it teaches.
