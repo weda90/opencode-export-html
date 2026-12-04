@@ -34,11 +34,11 @@ git checkout v1.0.0
 Copy the plugin into your OpenCode config and register it:
 
 ```bash
-mkdir -p ~/.config/opencode/plugins/export-html
-cp plugins/export-html.ts ~/.config/opencode/plugins/export-html/index.ts
-cp plugins/export-html-tui.ts ~/.config/opencode/plugins/export-html/tui.ts
-cp plugins/export-html-tui-run.ts ~/.config/opencode/plugins/export-html/export-html-tui-run.ts
-cp plugins/open-report.ts ~/.config/opencode/plugins/export-html/open-report.ts
+mkdir -p ~/.config/opencode/plugins/export-session
+cp plugins/export-session.ts ~/.config/opencode/plugins/export-session/index.ts
+cp plugins/export-session-tui.ts ~/.config/opencode/plugins/export-session/tui.ts
+cp plugins/export-session-tui-run.ts ~/.config/opencode/plugins/export-session/export-session-tui-run.ts
+cp plugins/open-report.ts ~/.config/opencode/plugins/export-session/open-report.ts
 cp -R .opencode/skills/lesson-from-session ~/.config/opencode/skills/
 ```
 
@@ -46,14 +46,13 @@ Add it to the `plugins` array in `~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
-  "plugins": ["./plugins/export-html"]
+  "plugins": ["./plugins/export-session"]
 }
 ```
 
 ## Usage
 
-The plugin registers a direct command and an `export_session` tool. The legacy
-`/export-html` prompt command is a separate optional install.
+The plugin registers a direct command and an `export_session` tool.
 
 ### `/export-session` (direct, nothing appended)
 
@@ -115,24 +114,6 @@ TUI toast lists every exported file ("N files exported: ...").
 }
 ```
 
-### `/export-html` (legacy, prompt-based)
-
-> Deprecated. This command submits a prompt and adds a model turn plus an
-> `export_session` tool call to the session. Use `/export-session` instead.
-
-Install the old command only if you still need it:
-
-```bash
-mkdir -p ~/.config/opencode/command
-cp command/export-html.md ~/.config/opencode/command/
-```
-
-Then:
-
-```bash
-/export-html
-```
-
 The `export_session` tool remains available to the model with the same options as
 JSON tool inputs. Default output is `./exports/<title>-<timestamp>.html`, or
 whichever path the tool caller provides. The tool does not open the report.
@@ -170,21 +151,20 @@ Tests use `bun:test` and cover slugify, HTML escaping, markdown rendering, redac
 ## Layout
 
 ```
-plugins/export-html.ts               # server plugin
-plugins/export-html-tui.ts           # TUI companion
-plugins/export-html-tui-run.ts       # TUI status watcher
-plugins/open-report.ts               # platform browser opener
-plugin-tests/export-html.test.ts     # core + diff + self-exclusion
-plugin-tests/export-html-v2.test.ts  # V2 plugin shape
-plugin-tests/export-html-v2adapter.test.ts # V2 message adapter
-plugin-tests/export-html-v2-native.test.ts # V2-native tool payloads + attachments
-plugin-tests/export-session.test.ts  # command parser + no-append behavior
-plugin-tests/export-format.test.ts   # JSON/Markdown writers
-plugin-tests/export-tui.test.ts      # TUI status watcher + toasts
-plugin-tests/open-report.test.ts     # browser command mapping
-plugin-tests/fixtures/               # test fixtures
-.opencode/skills/lesson-from-session/  # skill: SKILL.md + scripts (digest/render/verify/tutorial)
-command/export-html.md               # legacy /export-html slash command
+plugins/export-session.ts                    # server plugin
+plugins/export-session-tui.ts                # TUI companion
+plugins/export-session-tui-run.ts            # TUI status watcher
+plugins/open-report.ts                       # platform browser opener
+plugin-tests/export-session.test.ts          # core + diff + self-exclusion
+plugin-tests/export-session-v2.test.ts       # V2 plugin shape
+plugin-tests/export-session-v2adapter.test.ts # V2 message adapter
+plugin-tests/export-session-v2-native.test.ts # V2-native tool payloads + attachments
+plugin-tests/export-format.test.ts           # JSON/Markdown writers
+plugin-tests/export-tui.test.ts              # TUI status watcher + toasts
+plugin-tests/lesson-from-session.test.ts     # lesson-from-session skill
+plugin-tests/open-report.test.ts             # browser command mapping
+plugin-tests/fixtures/                       # test fixtures
+.opencode/skills/lesson-from-session/        # skill: SKILL.md + scripts (digest/render/verify/tutorial)
 ```
 
 ## License
