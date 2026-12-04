@@ -52,7 +52,7 @@ $ cat demo-output/exports/.export-session.json
 {"status":"done","started":1795876350819,"file":".../demo-session-20261128-213230.json","files":[".../demo-session-20261128-213230.json",".../demo-session-20261128-213230.html"],"messages":2,"tools":1}
 
 $ cat demo-output/exports/demo-session-20261128-213230.json
-{ "schemaVersion": 1, "source": "opencode-export-html", "messages": [ { "items": [ { "kind": "reasoning", "text": "The user wants a React dashboard..." } ] } ] }
+{ "schemaVersion": 1, "source": "opencode-export-session", "messages": [ { "items": [ { "kind": "reasoning", "text": "The user wants a React dashboard..." } ] } ] }
 ```
 
 **Notes/Risks:**

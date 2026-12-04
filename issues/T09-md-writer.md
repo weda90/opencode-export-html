@@ -20,7 +20,7 @@ branch: feat/T09-md-writer
 - [ ] Reasoning visible by default (no collapse), `--no-include-reasoning` removes
 - [ ] Redacted values show `[REDACTED: label]` inline
 - [ ] `--output` base path: `base.json`, `base.md`, `base.html` (no double extension)
-- [ ] README `command/export-html.md` documents `--format json|md|html` and `--no-include-reasoning`
+- [ ] README `command/export-session.md` documents `--format json|md|html` and `--no-include-reasoning`
 - [ ] TUI toast concatenates filenames when multiple
 
 **Tests:** extend `plugin-tests/export-format.test.ts` with MD snapshot assertions

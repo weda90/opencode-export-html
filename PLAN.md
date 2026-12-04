@@ -2,7 +2,7 @@
 
 ## Scope
 
-Redesign the single-file HTML export output (`plugins/export-html.ts` → `renderDocument`) to match the design in `docs/designs/template.html`, preserving all existing functionality. Add JSON and Markdown export formats as archives.
+Redesign the single-file HTML export output (`plugins/export-session.ts` → `renderDocument`) to match the design in `docs/designs/template.html`, preserving all existing functionality. Add JSON and Markdown export formats as archives.
 
 **In scope:**
 - Rail navigation: fixed sidebar with session title/meta, turn outline (with tick icons for think/tool/diff/term), filter checkboxes, file list, keyboard shortcuts legend
