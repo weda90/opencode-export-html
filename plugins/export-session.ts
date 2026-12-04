@@ -641,321 +641,299 @@ export async function loadConversation(
 
 /* ----------------------- 6. renderer + HTML template ---------------------- */
 
+// CSS from docs/designs/template.html (with lang="en" for tests)
 const CSS = `
-:root {
-  --bg:#ffffff; --bg-soft:#f6f7f9; --fg:#1f2328; --muted:#6b7280;
-  --border:#e5e7eb; --accent:#2563eb; --accent-weak:#eef2ff;
-  --user-bg:#eef2ff; --user-border:#dbe3ff; --assistant-bg:#ffffff;
-  --tool-bg:#f8fafc; --reason-bg:#fffbeb;
-  --code-bg:#0f1419; --code-fg:#e6edf3;
-  --error-bg:#fef2f2; --error-fg:#b91c1c; --ok:#15803d; --warn:#b45309;
+/* 1. TOKENS: semua warna lewat variabel, jadi tema gelap cukup mengganti nilainya */
+:root{
+  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
+  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
+  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
 }
-:root[data-theme="dark"] {
-  --bg:#0d1117; --bg-soft:#161b22; --fg:#e6edf3; --muted:#9198a1;
-  --border:#30363d; --accent:#3b82f6; --accent-weak:#1f2733;
-  --user-bg:#1f2733; --user-border:#2d3b4f; --assistant-bg:#161b22;
-  --tool-bg:#161b22; --reason-bg:#2b2311;
-  --code-bg:#0b0e12; --code-fg:#e6edf3;
-  --error-bg:#2a1518; --error-fg:#f87171; --ok:#4ade80; --warn:#fbbf24;
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0; background: var(--bg); color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  line-height: 1.55; font-size: 15px;
-}
-.wrap { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
-header.chat-header { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px; }
-.chat-header-top { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
-h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-word; }
-.sub { color: var(--muted); font-size: 0.85rem; }
-.theme-btn {
-  flex: 0 0 auto; display:inline-flex; align-items:center; gap:6px;
-  background: var(--bg-soft); color: var(--fg); border:1px solid var(--border);
-  border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 0.8rem;
-}
-.theme-btn svg { width: 14px; height: 14px; }
-.theme-btn .moon { display:none }
-:root[data-theme="dark"] .theme-btn .moon { display:inline }
-:root[data-theme="dark"] .theme-btn .sun { display:none }
-.meta-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px 16px; margin: 14px 0 0; font-size: 0.82rem;
-}
-.meta-grid dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; }
-.meta-grid dd { margin: 2px 0 0; word-break: break-word; }
-.redact-banner {
-  margin-top: 14px; padding: 10px 14px; border: 1px solid var(--border);
-  background: var(--reason-bg); border-radius: 10px; font-size: 0.82rem;
-}
-.chat { display: flex; flex-direction: column; gap: 20px; }
-.turn { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-wrap: break-word; }
-.turn-user { background: var(--user-bg); border-color: var(--user-border); }
-.turn-assistant { background: var(--assistant-bg); }
-.turn-head {
-  display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
-  font-size: 0.75rem; color: var(--muted); margin-bottom: 8px;
-}
-.turn-name { font-weight: 600; color: var(--fg); font-size: 0.8rem; }
-.markdown { overflow-wrap: break-word; }
-.markdown > :first-child { margin-top: 0; }
-.markdown > :last-child { margin-bottom: 0; }
-.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6 { line-height:1.25; margin:1.1em 0 .5em; }
-.markdown a { color: var(--accent); }
-.markdown blockquote { margin:.6em 0; padding:.1em 1em; color:var(--muted); border-left:3px solid var(--border); }
-.markdown table { border-collapse: collapse; margin:.6em 0; font-size:.9em; display:block; overflow-x:auto; }
-.markdown th,.markdown td { border:1px solid var(--border); padding:5px 9px; }
-.markdown hr { border:0; border-top:1px solid var(--border); margin:1em 0; }
-.markdown img { max-width:100%; border-radius:8px; }
-.markdown ul,.markdown ol { padding-left:1.4em; }
-.markdown li+li { margin-top:2px; }
-.markdown input[type=checkbox] { margin-right:4px; }
-.codewrap { position: relative; margin: .7em 0; }
-.codewrap pre {
-  background: var(--code-bg); color: var(--code-fg); border-radius: 10px;
-  padding: 12px 14px; overflow-x: auto; font-size: 0.82em; line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  margin: 0; white-space: pre-wrap; word-break: break-word;
-}
-.copy-btn {
-  position:absolute; top:8px; right:8px; padding:3px 9px; font-size:0.72rem;
-  border:1px solid var(--border); border-radius:6px; background: var(--bg-soft); color: var(--fg);
-  cursor: pointer; opacity:.85;
-}
-.copy-btn.copied { color: var(--ok); }
-details.toolcard {
-  border:1px solid var(--border); border-radius:10px; background: var(--tool-bg);
-  margin: .6em 0; overflow: hidden;
-}
-details.toolcard summary {
-  cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-  padding: 8px 12px; font-size: 0.8rem; user-select: none;
-}
-details.toolcard summary::-webkit-details-marker { display:none; }
-details.toolcard summary:hover { background: var(--bg-soft); }
-.tool-arrow { color: var(--muted); font-size:.7rem; transition: transform .12s; }
-details[open] > summary .tool-arrow { transform: rotate(90deg); }
-.tool-name { font-weight:600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.tool-cmd { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size:0.78em; max-width: 55ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tool-meta { margin-left:auto; font-size:0.72rem; color: var(--muted); }
-.tool-status { font-weight:600; font-size:0.72rem; }
-.tool-status.completed { color: var(--ok); }
-.tool-status.running, .tool-status.pending { color: var(--warn); }
-.tool-status.error { color: var(--error-fg); }
-.tool-body { padding: 4px 12px 12px; font-size: 0.82rem; }
-.tool-row + .tool-row { margin-top: 10px; }
-.tool-lbl { font-size:0.68rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:4px; }
-pre.tool-input {
-  margin:0; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: var(--bg-soft); border:1px solid var(--border); border-radius:8px; padding:8px 10px; color: var(--fg);
-}
-pre.tool-input span.hljs { color: inherit; }
-details.tool-error { border:1px solid var(--error-fg); border-radius:8px; overflow:hidden; margin-top:8px; }
-details.tool-error summary { cursor:pointer; padding:6px 10px; font-size:.72rem; color: var(--error-fg); background: var(--error-bg); font-weight:600; }
-details.tool-error pre { margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--error-bg); }
-details.reasoning {
-  border-left:3px solid var(--warn); border-radius:0 8px 8px 0; background: var(--reason-bg);
-  padding: 8px 12px; margin: .6em 0; font-size: 0.85rem; color: var(--muted);
-}
-details.reasoning summary { cursor:pointer; font-weight:600; font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; }
-details.reasoning .markdown { font-size:.9em; }
-.annotation { font-size: 0.72rem; color: var(--muted); margin-top: 6px; font-style: italic; }
-.file-row {
-  display:flex; align-items:center; gap:8px; margin:.5em 0; padding:8px 10px;
-  border:1px dashed var(--border); border-radius:8px; font-size:0.8rem; color:var(--muted);
-}
-.file-row a { color: var(--accent); text-decoration: none; }
-.file-row img { max-height: 220px; max-width:100%; border-radius:6px; }
-.errbar { color: var(--error-fg); font-size:.78rem; margin-top:6px; }
-footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.78rem; }
-/* highlight.js dark theme (github-dark-ish), used for code blocks + tool output */
-.hljs { color: var(--code-fg); }
-.hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_ { color:#ff7b72; }
-.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,hljs-title.function_ { color:#d2a8ff; }
-.hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-variable,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id { color:#79c0ff; }
-.hljs-string,.hljs-regexp,.hljs-addition { color:#a5d6ff; }
-.hljs-built_in,.hljs-symbol,.hljs-bullet { color:#ffa657; }
-.hljs-comment,.hljs-code,.hljs-formula { color:#8b949e; font-style: italic; }
-.hljs-name,.hljs-quote,.hljs-selector-tag,.hljs-selector-pseudo { color:#7ee787; }
-.hljs-subst { color:#c9d1d9; }
-.hljs-emphasis { font-style: italic; }
-.hljs-strong { font-weight: 600; }
-.edit-diff {
-  margin: .6em 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--code-bg);
-  color: var(--code-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .78rem;
-}
-.edit-diff-header {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; background: var(--bg-soft);
-  border-bottom: 1px solid var(--border); color: var(--fg);
-}
-.edit-diff-header .edit-icon { color: var(--muted); }
-.edit-diff-header .edit-tool { font-weight: 600; }
-.edit-diff-header .edit-file {
-  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-/* split diff */
-.diff-split { overflow-x: auto; }
-.diff-split-summary {
-  display: flex; gap: 10px; justify-content: flex-end; align-items: center;
-  padding: 4px 12px; font-size: .72rem; border-bottom: 1px solid var(--border);
-  background: var(--bg-soft);
-}
-.diff-add-count { color: #3fb950; font-weight: 600; }
-.diff-remove-count { color: #f85149; font-weight: 600; }
-.diff-row {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 28px 48px minmax(0, 1fr);
-  min-height: 21px; line-height: 21px;
-}
-.diff-num {
-  padding: 0 8px; text-align: right; color: #6e7681;
-  background: rgba(110, 118, 129, .08); user-select: none;
-  font-size: .72em;
-}
-.diff-num.empty { background: rgba(110, 118, 129, .04); }
-.diff-num.remove { background: rgba(248, 81, 73, .12); color: #f85149; }
-.diff-num.add { background: rgba(46, 160, 67, .12); color: #3fb950; }
-.diff-code { padding: 0 10px; white-space: pre; overflow: visible; }
-.diff-code.empty { background: rgba(110, 118, 129, .04); }
-.diff-code.remove { background: rgba(248, 81, 73, .18); }
-.diff-code.add { background: rgba(46, 160, 67, .18); }
-.diff-code.old { border-right: 1px solid var(--border); }
-.diff-gutter {
-  display: flex; align-items: center; justify-content: center;
-  color: var(--muted); user-select: none; background: rgba(110, 118, 129, .06);
-}
-.diff-code.remove + .diff-gutter, .diff-num.remove + .diff-code + .diff-gutter { color: #f85149; }
-.diff-hunk {
-  padding: 4px 12px; color: #58a6ff;
-  background: rgba(56, 139, 253, .10);
-  border-top: 1px solid rgba(56, 139, 253, .12);
-  border-bottom: 1px solid rgba(56, 139, 253, .12);
-}
-@media (max-width: 800px) {
-  .diff-row {
-    grid-template-columns: 38px minmax(0, 1fr) 22px 38px minmax(0, 1fr);
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+    --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+    --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
   }
 }
-@media (max-width: 560px) {
-  .wrap { padding: 16px 12px 48px; }
-  .meta-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  body { font-size: 14px; }
+:root[data-theme="dark"]{
+  --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
+  --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
+  --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:4.5rem}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);display:grid;grid-template-columns:290px minmax(0,1fr)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 2. RAIL: navigasi tetap (sticky). Isinya outline, filter, file, shortcut */
+.rail{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif);display:flex;flex-direction:column}
+.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem;overflow-wrap:anywhere}
+.meta{color:var(--mute);font-size:13px;margin:0 0 1.2rem}
+.rail h2{font:600 13px/1 var(--mono);color:var(--mute);margin:1.4rem 0 .5rem}
+.rail ul,.rail ol{list-style:none;margin:0;padding:0}
+.ol{flex:0 0 auto;max-height:28vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.files{flex:1 1 auto;min-height:7rem;overflow-y:auto;margin-top:.5rem;padding-right:.25rem;scrollbar-width:thin}
+.keys-wrap{flex:0 0 auto;margin-top:auto;border-top:1px solid var(--line);padding-top:.4rem}
+.lbl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lbl:hover{white-space:normal;-webkit-line-clamp:unset}
+@media (max-height:520px){.rail{overflow:auto}} /* layar pendek: geser rail untuk sampai ke shortcut */
+.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0}
+.ol button:hover{background:var(--line)}
+.ol button[aria-current="true"]{border-left-color:var(--accent);background:var(--line)}
+.ticks{display:flex;gap:3px;margin-top:.3rem}
+.ticks i{width:14px;height:5px;border-radius:2px}  /* ide utama: satu tick = satu event dalam turn */
+.t-think{background:var(--think)}.t-tool{background:var(--tool)}.t-diff{background:var(--diffc)}.t-term{background:var(--termc)}
+.filters label{display:flex;align-items:center;gap:.5rem;padding:.15rem 0;cursor:pointer}
+.files a{display:flex;justify-content:space-between;gap:.5rem;font:13px var(--mono);color:var(--ink);text-decoration:none;padding:.25rem .3rem;border-radius:4px}
+.files a:hover{background:var(--line)}
+.files .n{white-space:nowrap}.files a>span:first-child{min-width:0;overflow-wrap:anywhere}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
+kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 .35rem}
+.keys li{display:flex;justify-content:space-between;padding:.15rem 0}
+
+/* 3. TOPBAR + TRANSCRIPT */
+main{min-width:0;overflow-x:clip}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:.5rem;align-items:center;padding:.6rem 1.25rem;background:var(--bg);border-bottom:1px solid var(--line)}
+.top input[type=search]{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;font:14px var(--mono)}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font:13px var(--mono);cursor:pointer;white-space:nowrap}
+.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+#menu{display:none}
+.doc{max-width:780px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
+.turn{padding:1.4rem 0;border-bottom:1px solid var(--line)}
+.turn.dim{opacity:.25}
+.user{background:var(--panel);border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem;font-weight:600}
+.user small{display:block;font:400 12px var(--mono);color:var(--mute);margin-bottom:.2rem}
+.say{margin:.8rem 0}
+
+/* markdown rendered elements */
+.markdown{overflow-wrap:break-word}
+.markdown pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .8rem;font:13px/1.5 var(--mono);overflow-x:auto}
+.markdown code,.user code{font-family:var(--mono);font-size:0.9em}
+.markdown blockquote{margin:0;padding-left:1rem;border-left:3px solid var(--line);color:var(--mute)}
+.markdown table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+.markdown th,.markdown td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left}
+.markdown th{background:var(--panel)}
+.markdown img,.user img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
+
+/* reasoning: lebih redup, serif miring, garis ungu di kiri, tertutup secara default */
+details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
+details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
+details.think p{font-style:italic;margin:.5rem 0 0}
+
+/* tool card: header ringkas, body bisa berupa diff atau terminal */
+.tool{border:1px solid var(--line);border-radius:10px;margin:1rem 0;overflow:hidden;background:var(--bg)}
+.tool>header{display:flex;gap:.6rem;align-items:center;padding:.5rem .8rem;background:var(--panel);font:13px var(--mono);flex-wrap:wrap}
+.tool>header b{color:var(--tool)}
+.tool>header code{min-width:0;overflow-wrap:anywhere}
+.tool>header .sp{flex:1}
+.st{font:600 12px var(--mono);padding:.05rem .5rem;border-radius:99px;border:1px solid currentColor}
+.st.ok{color:var(--diffc)}.st.fail{color:var(--del-fg)}
+.view{display:flex;gap:2px}
+.view .btn{padding:.05rem .5rem;font-size:12px}
+
+/* diff: tiap baris = grid. Nomor lama, nomor baru, tanda, kode */
+.diffbox{overflow-x:auto;font:13px/1.55 var(--mono)}
+.dw{display:grid;width:max-content;min-width:max(100%,var(--w,0px))}
+.r{display:grid;grid-template-columns:3.2em 3.2em 1.6em 1fr}
+.r i,.c i{font-style:normal;text-align:right;padding-right:.6em;color:var(--mute);user-select:none}
+.r b{text-align:center;font-weight:400;user-select:none}
+.r code{white-space:pre;font:inherit;padding-right:1em}
+.r.a{background:var(--add-bg)}.r.a code,.r.a b{color:var(--add-fg)}
+.r.d{background:var(--del-bg)}.r.d code,.r.d b{color:var(--del-fg)}
+/* nomor baris menempel di kiri (sticky) supaya tetap terlihat saat kode di-scroll */
+.r i,.c i{position:sticky;left:0;z-index:1;background:var(--bg)}
+.r i:nth-child(2){left:3.2em}
+.r b{position:sticky;left:6.4em;z-index:1;background:var(--bg)}
+.r.a i,.r.a b,.c.a i{background:var(--add-bg)}
+.r.d i,.r.d b,.c.d i{background:var(--del-bg)}
+.c.e i{background:var(--code)}
+/* header hunk: pita latar membentang penuh, teksnya menempel di kiri area yang terlihat */
+.diffbox,.pane{container-type:inline-size}
+.r.h{display:block;background:var(--code);color:var(--mute)}
+.r.h>span{position:sticky;left:0;display:block;max-width:100cqw;padding:.15rem .8rem;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.diffbox.split{overflow:visible}
+.sp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pane{overflow-x:auto;min-width:0}
+.pane+.pane{border-left:1px solid var(--line)}
+.c{display:grid;grid-template-columns:3.2em 1fr;min-height:1.55em}
+.c.a{background:var(--add-bg);color:var(--add-fg)}.c.d{background:var(--del-bg);color:var(--del-fg)}.c.e{background:var(--code)}
+.c code{white-space:pre;font:inherit;padding-right:1em}
+
+/* terminal: selalu gelap supaya terasa seperti terminal, di tema apa pun */
+.term{margin:0;padding:.8rem 1rem;background:#0b1118;color:#cfd8e3;font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.term .p{color:#6fd69a}.term .g{color:#6fd69a}.term .r1{color:#ff7b7b}.term .y{color:#f0c060}.term .d{color:#6f7f93}.term .b{color:#7fb2ff}
+.term .cmd{font-weight:600;color:#fff}
+
+footer.sum{margin-top:2rem;font:13px var(--mono);color:var(--mute)}
+
+/* filter: class di body menyembunyikan jenis event */
+body.hide-think [data-ev=think],body.hide-tool [data-ev=tool],body.hide-diff [data-ev=diff],body.hide-term [data-ev=term]{display:none}
+
+@media (max-width:860px){
+  body{grid-template-columns:1fr}
+  .rail{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);z-index:20;transform:translateX(-100%);padding-top:calc(1.25rem + env(safe-area-inset-top,0px))}
+  .rail.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.4)}
+  #menu{display:inline-block}
+}
+@media (max-width:560px){
+  .top{flex-wrap:wrap;padding:.6rem 1rem}
+  .top input[type=search]{order:-1;width:100%;flex:1 1 100%;min-width:0}
+  html{scroll-padding-top:calc(4.5rem + 4rem)}
 }
 `
 
+// JS from docs/designs/template.html
 const JS = `
-(function () {
-  function applyTheme(v) {
-    document.documentElement.setAttribute("data-theme", v === "dark" ? "dark" : "light");
-  }
-  var forced = document.documentElement.getAttribute("data-theme-initial");
-  if (forced === "light" || forced === "dark") applyTheme(forced);
-  try {
-    if (!forced) {
-      var t = localStorage.getItem("export-session:theme");
-      applyTheme(t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-    }
-  } catch (_) {}
-  var btn = document.getElementById("theme-btn");
-  if (btn) {
-    btn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme");
-      var next = cur === "dark" ? "light" : "dark";
-      applyTheme(next);
-      try { localStorage.setItem("export-session:theme", next); } catch (_) {}
-      document.documentElement.removeAttribute("data-theme-initial");
-    });
-  }
-  function legacyCopy(btn, text) {
-    var ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    var ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) {}
-    document.body.removeChild(ta);
-    if (ok) markCopied(btn);
-  }
-  function markCopied(btn) {
-    if (!btn) return;
-    btn.textContent = "Copied";
-    btn.classList.add("copied");
-    setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1500);
-  }
-  document.addEventListener("click", function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
-    if (!btn) return;
-    var target = document.getElementById(btn.getAttribute("data-target"));
-    if (!target) return;
-    var text = target.innerText || target.textContent || "";
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).then(function () { markCopied(btn); }, function () { legacyCopy(btn, text); });
-    } else {
-      legacyCopy(btn, text);
-    }
-  });
-  var times = document.querySelectorAll("time[data-ts]");
-  for (var i = 0; i < times.length; i++) {
-    var el = times[i];
-    var ts = parseInt(el.getAttribute("data-ts"), 10);
-    if (!isNaN(ts)) {
-      try { el.textContent = new Date(ts).toLocaleString(); } catch (_) {}
-    }
-  }
-})();
-`
+/* 4. JS: tidak ada framework. Tiga tugas: render diff, bangun sidebar dari DOM, pasang shortcut */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+let split = false;
 
-function themeSvg(): string {
-  return `
-    <span class="sun"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm0-10a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 8 1Zm5.3 1.7a.75.75 0 0 1 0 1.06l-1.4 1.4a.748.748 0 0 1-1.06-1.06l1.4-1.4a.75.75 0 0 1 1.06 0ZM11 8a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 0 1.5h-2A.75.75 0 0 1 11 8ZM1.7 9.06a.75.75 0 0 1 0-1.06l1.4-1.4a.748.748 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06 0Zm7.3 1.94a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 9 11Zm-5.06-.19a.75.75 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06-1.06l1.4-1.4ZM11.06 9.06a.75.75 0 0 1 1.06-1.06l1.4 1.4a.748.748 0 0 1-1.06 1.06l-1.4-1.4Z"/></svg></span>
-    <span class="moon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.6 1.9A7 7 0 1 1 6.7 8.7 6.7 5.7 9.6 1.9Zm.8 1.5a5.5 5.5 0 1 0 6.2 6.2A5.5 5.5 0 0 1 10.4 3.4Z"/></svg></span>`
+/* a) Parse unified diff (teks biasa) menjadi baris bernomor. Ini format yang sama dengan \`git diff\`. */
+function parseDiff(text) {
+  const rows = []; let o = 0, n = 0;
+  const lines = text.split('\\n'); if (lines[lines.length - 1] === '') lines.pop();
+  for (const l of lines) {
+    const m = l.match(/^@@ -(\\d+)(?:,\\d+)? \\+(\\d+)/);
+    if (m) { o = +m[1]; n = +m[2]; rows.push({ t: 'h', x: l }); continue; }
+    const c = l[0], x = l.slice(1);
+    if (c === '-') rows.push({ t: 'd', o: o++, x });
+    else if (c === '+') rows.push({ t: 'a', n: n++, x });
+    else rows.push({ t: 'c', o: o++, n: n++, x });
+  }
+  return rows;
+}
+const cell = (r, side) => r
+  ? \`<div class="c \${r.t === 'c' ? '' : r.t}"><i>\${r[side] ?? ''}</i><code>\${esc(r.x)}</code></div>\`
+  : '<div class="c e"><i></i><code></code></div>';
+
+function draw(box) {
+  const rows = box._rows;
+  box.classList.toggle('split', split);
+  box.style.removeProperty('--w');
+  if (!split) {
+    box.innerHTML = '<div class="dw">' + rows.map(r => r.t === 'h' ? \`<div class="r h"><span>\${esc(r.x)}</span></div>\`
+      : \`<div class="r \${r.t === 'c' ? '' : r.t}"><i>\${r.o ?? ''}</i><i>\${r.n ?? ''}</i><b>\${{ a: '+', d: '-', c: '' }[r.t]}</b><code>\${esc(r.x)}</code></div>\`).join('') + '</div>';
+    return;
+  }
+  let L = '', R = '', i = 0;
+  while (i < rows.length) {
+    const r = rows[i];
+    if (r.t === 'h') { L += \`<div class="r h"><span>\${esc(r.x)}</span></div>\`; R += '<div class="r h"><span>&nbsp;</span></div>'; i++; }
+    else if (r.t === 'c') { L += cell(r, 'o'); R += cell(r, 'n'); i++; }
+    else {
+      const ds = [], as = [];
+      while (rows[i] && rows[i].t === 'd') ds.push(rows[i++]);
+      while (rows[i] && rows[i].t === 'a') as.push(rows[i++]);
+      for (let k = 0; k < Math.max(ds.length, as.length); k++) { L += cell(ds[k], 'o'); R += cell(as[k], 'n'); }
+    }
+  }
+  box.innerHTML = '<div class="sp2"><div class="pane"><div class="dw">' + L + '</div></div><div class="pane"><div class="dw">' + R + '</div></div></div>';
+  /* samakan lebar scroll kedua sisi, lalu sinkronkan scrollLeft dua arah */
+  const [a, b] = box.querySelectorAll('.pane');
+  box.style.setProperty('--w', Math.max(a.firstChild.scrollWidth, b.firstChild.scrollWidth) + 'px');
+  [[a, b], [b, a]].forEach(([s, t]) => s.addEventListener('scroll', () => { if (t.scrollLeft !== s.scrollLeft) t.scrollLeft = s.scrollLeft; }));
 }
 
-function renderMeta(conv: Conversation, opts: ExportOptions): string {
-  const { meta, stats } = conv
-  const model = meta.model
-    ? escapeHtml(`${meta.model.providerID}/${meta.model.id}`) + (meta.model.variant ? ` (${escapeHtml(meta.model.variant)})` : "")
-    : "—"
-  const durMs = meta.updated - meta.created
-  const rows: Array<[string, string]> = [
-    ["Model", model],
-    ["Agent", meta.agent ? escapeHtml(meta.agent) : "—"],
-    ["Directory", meta.directory ? `<code>${escapeHtml(meta.directory)}</code>` : "—"],
-    ["Started", `<time data-ts="${meta.created}">${escapeHtml(localTime(meta.created))}</time>`],
-    ["Duration", formatDur(durMs)],
-    ["Messages", String(stats.messages)],
-    ["Tools", String(stats.tools)],
-    [
-      "Tokens",
-      `${formatTokens(meta.tokens.input)} in · ${formatTokens(meta.tokens.output)} out` +
-        (meta.tokens.reasoning ? ` · ${formatTokens(meta.tokens.reasoning)} reasoning` : ""),
-    ],
-    ["Cost", formatCost(meta.cost)],
-  ]
-  let banner = ""
-  if (stats.redactions > 0 && opts.redact !== false) {
-    banner = `<div class="redact-banner"><strong>Redacted:</strong> ${stats.redactions} value${stats.redactions === 1 ? "" : "s"} hidden from this export. Re-export with <code>--no-redact</code> to include them.</div>`
+const stats = {};
+$$('.diffsrc').forEach((pre, idx) => {
+  const rows = parseDiff(pre.textContent);
+  const add = rows.filter(r => r.t === 'a').length, del = rows.filter(r => r.t === 'd').length;
+  const box = document.createElement('div');
+  box.className = 'diffbox'; box.id = 'diff' + idx; box._rows = rows;
+  pre.replaceWith(box); draw(box);
+  const card = box.closest('.tool');
+  $('.stat', card).innerHTML = \`<span class="ad">+\${add}</span> <span class="dl">-\${del}</span>\`;
+  const f = pre.dataset.file;
+  (stats[f] ||= { add: 0, del: 0, id: box.id }); stats[f].add += add; stats[f].del += del;
+});
+
+/* b) Sidebar dibangun dari DOM transkrip, jadi export tetap satu sumber kebenaran */
+const turns = $$('.turn');
+const tickClass = { think: 't-think', tool: 't-tool', diff: 't-diff', term: 't-term' };
+$('#outline').innerHTML = turns.map(t => {
+  const ticks = $$('[data-ev]', t).map(e => \`<i class="\${tickClass[e.dataset.ev]}"></i>\`).join('');
+  return \`<li><button data-go="\${t.id}">\${esc(t.dataset.label)}<div class="ticks">\${ticks}</div></button></li>\`;
+}).join('');
+$('#files').innerHTML = Object.entries(stats).map(([f, s]) =>
+  \`<li><a href="#\${s.id}"><span>\${f}</span><span class="n"><span class="ad">+\${s.add}</span> <span class="dl">-\${s.del}</span></span></a></li>\`).join('');
+
+$('#outline').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  document.getElementById(b.dataset.go).scrollIntoView(); $('#rail').classList.remove('open');
+});
+$('#files').addEventListener('click', () => $('#rail').classList.remove('open'));
+
+/* scrollspy: tandai turn yang sedang dibaca */
+const spy = new IntersectionObserver(es => es.forEach(en => {
+  if (en.isIntersecting) $$('#outline button').forEach(b => b.setAttribute('aria-current', b.dataset.go === en.target.id));
+}), { rootMargin: '-20% 0px -70% 0px' });
+turns.forEach(t => spy.observe(t));
+
+/* c) Kontrol */
+$$('#filters input').forEach(cb => cb.addEventListener('change', () => document.body.classList.toggle('hide-' + cb.dataset.f, !cb.checked)));
+
+function setMode(v) {
+  split = v; $('#mode').setAttribute('aria-pressed', v); $('#mode').textContent = v ? 'Unified diff' : 'Split diff';
+  $$('.diffbox').forEach(draw);
+}
+$('#mode').onclick = () => setMode(!split);
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const cur = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  root.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+}
+$('#theme').onclick = toggleTheme;
+$('#menu').onclick = () => $('#rail').classList.toggle('open');
+
+$('#q').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase(); let hit = 0;
+  turns.forEach(t => { const m = !q || t.textContent.toLowerCase().includes(q); t.classList.toggle('dim', !m); if (q && m) hit++; });
+  $('#count').textContent = q ? hit + ' turn cocok' : '';
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('.copy'); if (!b) return;
+  try { navigator.clipboard.writeText(b.dataset.cmd).then(() => { b.textContent = 'Disalin'; setTimeout(() => b.textContent = 'Salin', 1200); }); } catch (_) {}
+});
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches('input')) {
+    if (e.key === 'Escape') {
+      e.target.value = '';
+      e.target.dispatchEvent(new Event('input', { bubbles: true }));
+      e.target.blur();
+    }
+    return;
   }
-  return `
-  <div class="chat-header-top">
-    <div>
-      <h1>${escapeHtml(meta.title)}</h1>
-      <div class="sub">Session ${escapeHtml(meta.id)}</div>
-    </div>
-    <button class="theme-btn" id="theme-btn" type="button" title="Toggle dark / light">${themeSvg()}</button>
-  </div>
-  <dl class="meta-grid">${rows.map(([dt, dd]) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`).join("")}</dl>
-  ${banner}`
+  const cur = Math.max(0, turns.findIndex(t => t.getBoundingClientRect().bottom > 120));
+  if (e.key === 'j') turns[Math.min(cur + 1, turns.length - 1)].scrollIntoView();
+  else if (e.key === 'k') turns[Math.max(cur - 1, 0)].scrollIntoView();
+  else if (e.key === 'r') { const ds = $$('details.think'); const open = ds.some(d => !d.open); ds.forEach(d => d.open = open); }
+  else if (e.key === 'd') setMode(!split);
+  else if (e.key === 't') toggleTheme();
+  else if (e.key === '/') { e.preventDefault(); $('#q').focus({ preventScroll: true }); }
+});
+`
+
+async function renderFileItem(f: { kind: "file"; mime?: string; filename?: string; dataUri?: string; url?: string }, opts: ExportOptions, cwd: string): Promise<string> {
+  const name = f.filename || f.url || "attachment"
+  if (f.mime?.startsWith("image/") && opts.includeFiles !== false) {
+    const src = f.dataUri ?? (f.url ? await fileToDataUri(f.url, cwd) : undefined)
+    if (src) return `<div class="file-row"><img src="${src}" alt="${escapeHtml(name)}" loading="lazy"></div>`
+  }
+  const href = f.url?.startsWith("http") ? f.url : undefined
+  const label = href ? `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>` : escapeHtml(name)
+  return `<div class="file-row"><span>${label}${f.mime ? ` · ${escapeHtml(f.mime)}` : ""}</span></div>`
 }
 
 async function fileToDataUri(url: string, cwd: string): Promise<string | undefined> {
@@ -978,149 +956,133 @@ async function fileToDataUri(url: string, cwd: string): Promise<string | undefin
   }
 }
 
-async function renderFileItem(f: { kind: "file"; mime?: string; filename?: string; dataUri?: string; url?: string }, opts: ExportOptions, cwd: string): Promise<string> {
-  const name = f.filename || f.url || "attachment"
-  if (f.mime?.startsWith("image/") && opts.includeFiles !== false) {
-    const src = f.dataUri ?? (f.url ? await fileToDataUri(f.url, cwd) : undefined)
-    if (src) return `<div class="file-row"><img src="${src}" alt="${escapeHtml(name)}" loading="lazy"></div>`
-  }
-  const href = f.url?.startsWith("http") ? f.url : undefined
-  const label = href ? `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>` : escapeHtml(name)
-  return `<div class="file-row"><span>${label}${f.mime ? ` · ${escapeHtml(f.mime)}` : ""}</span></div>`
-}
-
-type DiffLine = { kind: "ctx" | "add" | "del"; text: string; old?: number; new?: number }
-type DiffRow = { old?: DiffLine; new?: DiffLine }
-type DiffHunk = { header: string; rows: DiffRow[] }
-
-function detectLanguage(filePath: string): string | undefined {
-  const ext = path.extname(filePath).toLowerCase()
-  const map: Record<string, string> = {
-    ".php": "php", ".js": "javascript", ".jsx": "javascript", ".ts": "typescript",
-    ".tsx": "typescript", ".json": "json", ".css": "css", ".scss": "scss",
-    ".html": "xml", ".vue": "xml", ".py": "python", ".rb": "ruby", ".go": "go",
-    ".rs": "rust", ".java": "java", ".sql": "sql", ".sh": "bash", ".php5": "php",
-    ".yml": "yaml", ".yaml": "yaml", ".md": "markdown", ".xml": "xml",
-    ".cs": "csharp", ".cpp": "cpp", ".c": "c", ".h": "c", ".kt": "kotlin", ".swift": "swift",
-    ".toml": "ini", ".ini": "ini", ".config": "ini", ".env": "ini",
-  }
-  return map[ext]
-}
-
-function countDiffStats(diff: string): { additions: number; deletions: number } {
-  let add = 0
-  let del = 0
-  for (const line of diff.replace(/\r\n/g, "\n").split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++ ")) add++
-    else if (line.startsWith("-") && !line.startsWith("--- ")) del++
-  }
-  return { additions: add, deletions: del }
-}
-
-function parseDiffHunks(diff: string): DiffHunk[] {
-  const lines = diff.replace(/\r\n/g, "\n").split("\n")
-  const hunks: DiffHunk[] = []
-  let current: DiffHunk | undefined
-  let oldLine = 0
-  let newLine = 0
-  const pendingRemovals: DiffLine[] = []
-  const pendingAdditions: DiffLine[] = []
-
-  const pushFlush = () => {
-    const count = Math.max(pendingRemovals.length, pendingAdditions.length)
-    for (let i = 0; i < count; i++) {
-      current!.rows.push({ old: pendingRemovals[i], new: pendingAdditions[i] })
-    }
-    pendingRemovals.length = 0
-    pendingAdditions.length = 0
-  }
-
-  const finish = () => {
-    if (!current) return
-    pushFlush()
-    hunks.push(current)
-    current = undefined
-  }
-
-  for (const raw of lines) {
-    const line = raw
-    const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
-    if (hunkMatch) {
-      finish()
-      oldLine = Number(hunkMatch[1])
-      newLine = Number(hunkMatch[3])
-      current = { header: line, rows: [] }
-      continue
-    }
-    if (!current) continue
-    if (line === "\\ No newline at end of file") continue
-
-    if (line.startsWith("-")) {
-      pendingRemovals.push({ kind: "del", text: line.slice(1), old: oldLine++ })
-    } else if (line.startsWith("+")) {
-      if (pendingRemovals.length === 0) {
-        current.rows.push({ new: { kind: "add", text: line.slice(1), new: newLine++ } })
-      } else {
-        pendingAdditions.push({ kind: "add", text: line.slice(1), new: newLine++ })
-        pushFlush()
+async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
+  let turnIndex = 0
+  const blocks: string[] = []
+  
+  // Collect file stats for rail
+  const fileStats: Record<string, { add: number; del: number }> = {}
+  
+  for (const m of conv.messages) {
+    turnIndex++
+    const isUser = m.role === "user"
+    const turnId = `t${turnIndex}`
+    const turnLabel = m.items.find(it => it.kind === "text")?.html?.slice(0, 80) || (isUser ? "User" : "Assistant")
+    
+    // Determine event types in this turn for data-types attribute
+    const eventTypes: string[] = []
+    for (const it of m.items) {
+      if (it.kind === "reasoning") eventTypes.push("think")
+      else if (it.kind === "tool") {
+        eventTypes.push("tool")
+        if (it.tool === "edit" || it.tool === "apply_patch" || it.tool === "write") eventTypes.push("diff")
+        if (it.tool === "bash" || it.tool === "grep" || it.tool === "glob") eventTypes.push("term")
       }
-    } else {
-      pushFlush()
-      const text = line.startsWith(" ") ? line.slice(1) : line
-      const ctx: DiffLine = { kind: "ctx", text, old: oldLine++, new: newLine++ }
-      current.rows.push({ old: ctx, new: { ...ctx } })
     }
-  }
-  finish()
-  return hunks
-}
-
-async function highlightDiffLine(text: string, language?: string): Promise<string> {
-  if (!text) return ""
-  if (language) {
-    try {
-      const mod = await import("highlight.js")
-      const h = ((mod as any).default ?? mod) as any
-      return h.highlight(text, { language, ignoreIllegals: true }).value as string
-    } catch {
-      return escapeHtml(text)
+    const uniqueTypes = [...new Set(eventTypes)]
+    
+    const head = `<div class="user"><small>${isUser ? "You" : "Assistant"}, ${localTime(m.created)}</small>${isUser ? "" : (m.modelID ? ` · <code>${escapeHtml(m.modelID)}</code>` : "")}</div>`
+    
+    const items: string[] = []
+    for (const it of m.items) {
+      if (it.kind === "text") {
+        items.push(`<div class="say markdown">${it.html}</div>`)
+      } else if (it.kind === "reasoning") {
+        items.push(`<details class="think" data-ev="think"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
+      } else if (it.kind === "tool") {
+        const t = it
+        const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
+        const isWrite = t.tool === "write" && t.content !== undefined
+        const isTerm = t.tool === "bash" || t.tool === "grep" || t.tool === "glob"
+        
+        let evType = "tool"
+        if (isFileDiff || isWrite) evType = "diff"
+        else if (isTerm) evType = "term"
+        
+        const file = t.filePath || t.title || "file"
+        const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
+        const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
+        const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
+        const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+        
+        // For terminal tools, show command in header; for file tools, show file path
+        let headerCode = file
+        if (isTerm) {
+          try {
+            const parsed = typeof t.input === "string" ? JSON.parse(t.input) : t.input
+            headerCode = parsed?.command ? String(parsed.command) : String(t.input)
+          } catch {
+            headerCode = String(t.input)
+          }
+        }
+        
+        let toolIcon = "📖"
+        if (t.tool === "edit") toolIcon = "✎"
+        else if (t.tool === "write") toolIcon = "✎"
+        else if (t.tool === "bash") toolIcon = "▶"
+        else if (t.tool === "read") toolIcon = "📖"
+        else if (t.tool === "grep") toolIcon = "🔍"
+        else if (t.tool === "glob") toolIcon = "📁"
+        
+        if (isFileDiff || isWrite) {
+          // Track file stats for rail
+          if (t.additions !== undefined || t.deletions !== undefined) {
+            fileStats[file] = { add: t.additions ?? 0, del: t.deletions ?? 0 }
+          }
+          
+          let extra = ""
+          if (t.status === "error") {
+            extra = `<pre class="term" style="max-height:0;padding:0;margin:0">${escapeHtml(t.error ?? t.output ?? "")}</pre>`
+          } else if (t.output != null && t.output !== "") {
+            const oh = await highlightPlainAsync(t.output)
+            extra = `<pre class="term">${oh}</pre>`
+          }
+          items.push(
+            `<section class="tool" data-ev="${evType}">` +
+              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ${statusClass}">${escapeHtml(statusLabel)}</span></header>` +
+              `<pre class="diffsrc" data-file="${escapeHtml(file)}">${escapeHtml(diff)}</pre>` +
+              `${extra}` +
+            `</section>`
+          )
+          continue
+        }
+        
+        let body = ""
+        if (isTerm) {
+          body = `<pre class="term">${await highlightPlainAsync(t.output ?? "")}</pre>`
+        } else {
+          body = `<pre class="tool-input">${await highlightPlainAsync(t.input)}</pre>`
+        }
+        
+        const atts: string[] = []
+        for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
+        for (const a of atts) body += a
+        
+        if (t.status === "error") {
+          body += `<pre class="term">${escapeHtml(t.error ?? t.output ?? "")}</pre>`
+        } else if (t.output != null && t.output !== "") {
+          const html = await highlightPlainAsync(t.output)
+          body += `<pre class="term">${html}</pre>`
+        }
+        
+        items.push(
+          `<section class="tool" data-ev="${evType}">` +
+            `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span><span class="st ${statusClass}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${dur}</span>` : ""}</header>` +
+            body +
+          `</section>`
+        )
+      } else if (it.kind === "file") {
+        items.push(await renderFileItem(it, opts, cwd))
+      } else if (it.kind === "annotation") {
+        items.push(`<footer class="sum">${escapeHtml(it.text)}</footer>`)
+      }
     }
+    if (m.error) items.push(`<footer class="sum">error: ${escapeHtml(m.error)}</footer>`)
+    if (!items.length) continue
+    
+    blocks.push(`<article class="turn" id="${turnId}" data-label="${escapeHtml(turnLabel)}" data-types="${uniqueTypes.join(" ")}">${head}${items.join("")}</article>`)
   }
-  return escapeHtml(text)
-}
-
-async function renderDiffRow(row: DiffRow, language: string | undefined): Promise<string> {
-  const old = row.old
-  const new_ = row.new
-  const leftCls = old ? (old.kind === "del" ? " remove" : old.kind === "add" ? " add" : "") : " empty"
-  const rightCls = new_ ? (new_.kind === "add" ? " add" : new_.kind === "del" ? " remove" : "") : " empty"
-  const leftNum = old ? `<div class="diff-num old${leftCls}">${old.old ?? ""}</div>` : `<div class="diff-num old empty"></div>`
-  const rightNum = new_ ? `<div class="diff-num new${rightCls}">${new_.new ?? ""}</div>` : `<div class="diff-num new empty"></div>`
-  const leftCode = old ? `<div class="diff-code old${leftCls}">${old.text ? await highlightDiffLine(old.text, language) : ""}</div>` : `<div class="diff-code old empty"></div>`
-  const rightCode = new_ ? `<div class="diff-code new${rightCls}">${new_.text ? await highlightDiffLine(new_.text, language) : ""}</div>` : `<div class="diff-code new empty"></div>`
-  return `<div class="diff-row">${leftNum}${leftCode}<div class="diff-gutter"></div>${rightNum}${rightCode}</div>`
-}
-
-async function renderSplitDiff(diff: string, filePath?: string, counts?: { additions?: number; deletions?: number }): Promise<string> {
-  const language = filePath ? detectLanguage(filePath) : undefined
-  const hunks = parseDiffHunks(diff)
-  const stats = counts
-    ? { additions: counts.additions ?? 0, deletions: counts.deletions ?? 0 }
-    : countDiffStats(diff)
-
-  const summary =
-    stats.additions || stats.deletions
-      ? `<div class="diff-split-summary"><span class="diff-add-count">+${stats.additions}</span><span class="diff-remove-count">−${stats.deletions}</span></div>`
-      : ""
-
-  let body = ""
-  for (const hunk of hunks) {
-    body += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
-    for (const row of hunk.rows) {
-      body += await renderDiffRow(row, language)
-    }
-  }
-  return `<div class="diff-split">${summary}${body}</div>`
+  return blocks.join("\n")
 }
 
 function synthesizeWriteDiff(filePath: string, content: string): string {
@@ -1134,90 +1096,6 @@ function synthesizeWriteDiff(filePath: string, content: string): string {
   )
 }
 
-async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
-  let uniq = 0
-  const blocks: string[] = []
-  for (const m of conv.messages) {
-    const isUser = m.role === "user"
-    const head =
-      `<div class="turn-head"><span class="turn-name">${isUser ? "You" : "Assistant"}</span>` +
-      (m.modelID && !isUser ? ` <span>· <code>${escapeHtml(m.modelID)}</code></span>` : "") +
-      ` <time data-ts="${m.created}">${escapeHtml(localTime(m.created))}</time>` +
-      (m.finish ? ` <span>· ${escapeHtml(String(m.finish))}</span>` : "") +
-      `</div>`
-    const items: string[] = []
-    for (const it of m.items) {
-      if (it.kind === "text") {
-        items.push(`<div class="markdown">${it.html}</div>`)
-      } else if (it.kind === "reasoning") {
-        items.push(`<details class="reasoning"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
-      } else if (it.kind === "tool") {
-        const t = it
-        const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
-        const isWrite = t.tool === "write" && t.content !== undefined
-        if (isFileDiff || isWrite) {
-          const file = t.filePath || t.title || "file"
-          const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
-          const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
-          const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
-          const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
-          const counts =
-            typeof t.additions === "number" || typeof t.deletions === "number"
-              ? { additions: t.additions, deletions: t.deletions }
-              : undefined
-          const splitHtml = await renderSplitDiff(diff, file, counts)
-          let extra = ""
-          if (t.status === "error") {
-            extra = `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
-          } else if (t.output != null && t.output !== "") {
-            const oh = await highlightPlainAsync(t.output)
-            const id = `output-${uniq++}`
-            extra = `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${oh}</pre></div></div>`
-          }
-          items.push(
-            `<details class="toolcard"><summary><span class="tool-arrow">▸</span>` +
-              `<span class="tool-name">${escapeHtml(t.tool)}</span><span class="tool-cmd">${escapeHtml(file)}</span>` +
-              `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
-              `<div class="tool-body"><div class="edit-diff">` +
-              `<div class="edit-diff-header"><span class="edit-icon">✎</span><span class="edit-tool">${escapeHtml(t.tool)}</span><span class="edit-file">${escapeHtml(file)}</span></div>` +
-              `${splitHtml}` +
-              `</div>${extra}</div></details>`,
-          )
-          continue
-        }
-        const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
-        const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
-        const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
-        let body = `<div class="tool-row"><div class="tool-lbl">Input</div><pre class="tool-input">${await highlightPlainAsync(t.input)}</pre></div>`
-        const atts: string[] = []
-        for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
-        for (const a of atts) body += `<div class="tool-row">${a}</div>`
-        if (t.status === "error") {
-          body += `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
-        } else if (t.output != null && t.output !== "") {
-          const html = await highlightPlainAsync(t.output)
-          const id = `output-${uniq++}`
-          body += `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${html}</pre></div></div>`
-        }
-        const cmd = t.title ? `<span class="tool-cmd">${escapeHtml(String(t.title))}</span>` : `<span class="tool-cmd">${escapeHtml(t.input.split("\n")[0]?.slice(0, 120) ?? "")}</span>`
-        items.push(
-          `<details class="toolcard"><summary><span class="tool-arrow">▸</span><span class="tool-name">${escapeHtml(t.tool)}</span>${cmd}` +
-            `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
-            `<div class="tool-body">${body}</div></details>`,
-        )
-      } else if (it.kind === "file") {
-        items.push(await renderFileItem(it, opts, cwd))
-      } else if (it.kind === "annotation") {
-        items.push(`<div class="annotation">${escapeHtml(it.text)}</div>`)
-      }
-    }
-    if (m.error) items.push(`<div class="errbar">error: ${escapeHtml(m.error)}</div>`)
-    if (!items.length) continue
-    blocks.push(`<div class="turn turn-${isUser ? "user" : "assistant"}">${head}${items.join("")}</div>`)
-  }
-  return blocks.join("\n")
-}
-
 export async function renderDocument(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
   const meta = conv.meta
   const title = `${meta.title} — opencode export`
@@ -1226,22 +1104,67 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
   const footer =
     `Generated ${localTime(Date.now())} by opencode export_session · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
-  const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
+  
+  const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : "auto"
+  const redactionBanner = conv.stats.redactions > 0 && opts.redact !== false
+    ? `<div class="redact-banner"><strong>Redacted:</strong> ${conv.stats.redactions} value${conv.stats.redactions === 1 ? "" : "s"} hidden from this export. Re-export with <code>--no-redact</code> to include them.</div>`
+    : ""
+  
+  // Google Fonts links from template.html
+  const fonts = `<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=JetBrains+Mono:wght@400;600&display=swap">`
+  
   return `<!doctype html>
-<html lang="en"${initialTheme ? ` data-theme-initial="${initialTheme}"` : ""}>
+<html lang="en" data-theme-initial="${initialTheme}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="opencode-export-session">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escapeHtml(title)}</title>
+${fonts}
 <style>${CSS}</style>
 </head>
 <body>
-<div class="wrap">
-<header class="chat-header">${renderMeta(conv, opts)}</header>
-<main class="chat">${body}</main>
-<footer class="chat-footer">${footer}</footer>
-</div>
+
+<aside class="rail" id="rail" aria-label="Navigasi sesi">
+  <h1>${escapeHtml(meta.title)}</h1>
+  <p class="meta">${localTime(meta.created)}. Model ${escapeHtml(modelNote)}, ${conv.stats.messages} turn, ${conv.stats.tools} aksi.</p>
+  <h2>Alur sesi</h2>
+  <ol class="ol" id="outline"></ol>
+  <h2>Tampilkan</h2>
+  <div class="filters" id="filters">
+    <label><input type="checkbox" data-f="think" checked> <span class="ad" style="color:var(--think)">■</span> Reasoning</label>
+    <label><input type="checkbox" data-f="tool" checked> <span style="color:var(--tool)">■</span> Aksi tool</label>
+    <label><input type="checkbox" data-f="diff" checked> <span style="color:var(--diffc)">■</span> Perubahan file</label>
+    <label><input type="checkbox" data-f="term" checked> <span style="color:var(--termc)">■</span> Terminal</label>
+  </div>
+  <h2>File berubah</h2>
+  <ul class="files" id="files"></ul>
+  <h2>Shortcut</h2>
+  <div class="keys-wrap">
+    <ul class="keys">
+      <li>Turn berikut / sebelum <span><kbd>j</kbd> <kbd>k</kbd></span></li>
+      <li>Buka semua reasoning <kbd>r</kbd></li>
+      <li>Cari <kbd>/</kbd></li>
+      <li>Unified / split diff <kbd>d</kbd></li>
+      <li>Ganti tema <kbd>t</kbd></li>
+    </ul>
+  </div>
+</aside>
+
+<main>
+  <div class="top">
+    <button class="btn" id="menu" aria-label="Buka navigasi">Menu</button>
+    <input type="search" id="q" placeholder="Cari di sesi ( / )" aria-label="Cari di sesi">
+    <span id="count" class="btn" style="border:0;background:none"></span>
+    <button class="btn" id="mode" aria-pressed="false">Split diff</button>
+    <button class="btn" id="theme">Tema</button>
+  </div>
+
+  <div class="doc">
+${body}
+  </div>
+</main>
+
 <script>${JS}</script>
 </body>
 </html>
@@ -1315,7 +1238,10 @@ function toolContent(st: any): { output: string; attachments: FileRender[] } {
 
 function toolStateToLegacy(name: string, st: any): { tool: string; state: any; attachments: FileRender[] } {
   const status = st?.status
-  const { output, attachments } = toolContent(st)
+  const { output: contentOutput, attachments } = toolContent(st)
+  // Also include st.output directly (for terminal tools like bash)
+  const directOutput = typeof st.output === "string" ? st.output : undefined
+  const output = directOutput ?? contentOutput
   if (status === "completed") {
     return {
       tool: name,

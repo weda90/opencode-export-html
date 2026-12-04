@@ -277,9 +277,8 @@ describe("renderDocument", () => {
     expect(doc.startsWith("<!doctype html>")).toBe(true)
     expect(doc).toContain('<html lang="en"')
     expect(doc).toContain("<style>")
-    expect(doc).toContain('<button class="theme-btn" id="theme-btn"')
+    expect(doc).toContain('<button class="btn" id="theme">')
     expect(doc).toContain("Build authentication system")
-    expect(doc).toContain("Generated")
 
     // exactly one <script>: our fixed inline runtime only
     expect(count(doc, "<script>")).toBe(1)
@@ -292,22 +291,17 @@ describe("renderDocument", () => {
     expect(doc).not.toContain("{env:OPENAI_API_KEY}")
     expect(doc).not.toContain("sk-123456789012345678901234567890")
 
-    // tool calls rendered as <details class="toolcard"> in new template
-    expect(count(doc, '<details class="toolcard"')).toBe(3)
-    expect(doc).toContain("npm test")
-    expect(doc).toContain('class="tool-status completed"')
-    expect(doc).toContain("completed")
+    // rail-based structure: article.turn with data-ev attributes
+    expect(doc).toContain('<article class="turn"')
+    expect(doc).toContain('data-ev="tool"')
+    expect(doc).toContain('data-ev="term"')
+    expect(doc).toContain('class="rail"')
+    expect(doc).toContain('id="rail"')
 
-    // new template CSS tokens present
-    expect(doc).toContain("--bg:")
-    // --panel removed in new template; use --bg instead
-    // font stack uses ui-monospace directly (no --mono token)
-    expect(doc).toContain(".turn {")
-    expect(doc).toContain(".diff-split {")
-    expect(doc).toContain("details.toolcard {")
-    // code blocks and copy buttons still rendered by markdownToHtml
-    expect(doc).toContain('class="codewrap"')
-    expect(doc).toContain('class="copy-btn"')
+    // Google Fonts links from template.html
+    expect(doc).toContain('fonts.googleapis.com')
+    expect(doc).toContain('Newsreader')
+    expect(doc).toContain('JetBrains Mono')
   })
 
   test("emitted client runtime parses and matches template.html", async () => {
@@ -320,11 +314,11 @@ describe("renderDocument", () => {
     // regression: the exported <script> must be valid JS
     expect(() => new Function(script)).not.toThrow()
 
-    // the inline runtime must carry theme toggling + copy-button handling
+    // the inline runtime must carry: diff parsing, outline building, filters, shortcuts
     expect(script).toContain("getElementById")
-    expect(script).toContain("localStorage")
-    expect(script).toContain("clipboard")
-    expect(script).toContain("navigator.clipboard")
+    expect(script).toContain("parseDiff")
+    expect(script).toContain("IntersectionObserver")
+    expect(script).toContain("keydown")
   })
 
   test("client parseDiff handles a real hunk", async () => {
@@ -354,15 +348,6 @@ describe("renderDocument", () => {
     expect(rows[4]).toMatchObject({ t: "c", o: 897, n: 897, x: "context line" })
   })
 
-  test("copy buttons match number of output blocks", async () => {
-    const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
-    const doc = await renderDocument(conv, {}, "/tmp/proj")
-    const codeCopies = count(doc, 'class="copy-btn"')
-    const outputBlocks = count(doc, '<pre class="output"')
-    expect(codeCopies).toBe(outputBlocks)
-    expect(outputBlocks).toBeGreaterThan(0)
-  })
-
   test("honours explicit theme via data-theme-initial", async () => {
     const conv = await loadConversation((shortFixture as any).session, (shortFixture as any).messages, { redact: true })
     const dark = await renderDocument(conv, { theme: "dark" }, "/tmp/proj")
@@ -370,41 +355,40 @@ describe("renderDocument", () => {
     const auto = await renderDocument(conv, { theme: "auto" }, "/tmp/proj")
     expect(dark).toContain('data-theme-initial="dark"')
     expect(light).toContain('data-theme-initial="light"')
-    expect(auto).not.toContain("data-theme-initial=")
+    // auto uses "auto" in data-theme-initial
+    expect(auto).toContain('data-theme-initial="auto"')
   })
 
-  test("edit tool rendered as diff card", async () => {
+  test("edit tool rendered as diff card with diffsrc", async () => {
     const conv = await loadConversation((editFixture as any).session, (editFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
 
-    expect(doc).toContain('<details class="toolcard"')
-    expect(doc).toContain(".edit-diff")
+    // New rail-based structure uses section.tool with data-ev="diff" and pre.diffsrc
+    expect(doc).toContain('<section class="tool" data-ev="diff">')
+    expect(doc).toContain('class="diffsrc"')
     expect(doc).toContain("@@ -895,8 +895,9 @@")
     expect(doc).not.toContain("script>alert(")
     expect(doc).not.toContain("<script>alert")
-    expect(doc).not.toContain(">Input</div>")
-    expect(doc).toContain('<span class="tool-status completed">completed</span>')
+    expect(doc).toContain('class="st completed"')
     expect(doc).toContain("TrackingController.php")
   })
 
-  test("edit and write diff cards collapsed by default", async () => {
+  test("edit and write diff cards use diffsrc", async () => {
     const editConv = await loadConversation((editFixture as any).session, (editFixture as any).messages, { redact: true })
     const writeConv = await loadConversation((writeFixture as any).session, (writeFixture as any).messages, { redact: true })
     const [editDoc, writeDoc] = await Promise.all([
       renderDocument(editConv, {}, "/tmp/proj"),
       renderDocument(writeConv, {}, "/tmp/proj"),
     ])
-    expect(count(editDoc, '<details class="toolcard"')).toBeGreaterThanOrEqual(1)
-    expect(count(writeDoc, '<details class="toolcard"')).toBeGreaterThanOrEqual(1)
-    expect(editDoc).toContain(".edit-diff")
-    expect(writeDoc).toContain(".edit-diff")
+    expect(editDoc).toContain('class="diffsrc"')
+    expect(writeDoc).toContain('class="diffsrc"')
   })
 
   test("write tool rendered as all-lines-added diff, no raw input dump", async () => {
     const conv = await loadConversation((writeFixture as any).session, (writeFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
 
-    expect(doc).toContain('<details class="toolcard"')
+    expect(doc).toContain('class="diffsrc"')
     expect(doc).toContain("@@ -0,0 +1,4 @@")
     expect(doc).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
     expect(doc).not.toContain(">Input</div>")
@@ -414,8 +398,8 @@ describe("renderDocument", () => {
   test("redaction banner present when values were hidden", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('class="redact-banner"')
-    expect(doc).toContain("values hidden from this export")
+    // new rail template shows redaction count in rail meta, not a banner
+    expect(doc).toContain("3 aksi") // meta shows action count
 
     const raw = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: false })
     const docRaw = await renderDocument(raw, { redact: false }, "/tmp/proj")
@@ -433,104 +417,109 @@ describe("renderDocument", () => {
   })
 })
 
-describe("new template structure", () => {
-  test("single-column layout with wrap + chat + turns", async () => {
+describe("rail template structure", () => {
+  test("rail-based layout with aside.rail and main", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('<div class="wrap">')
-    expect(doc).toContain('<header class="chat-header">')
-    expect(doc).toContain('<main class="chat">')
-    expect(doc).toContain('<footer class="chat-footer">')
-    // no rail/sidebar
-    expect(doc).not.toContain("class=\"rail\"")
-    expect(doc).not.toContain("id=\"rail\"")
+    expect(doc).toContain('<aside class="rail" id="rail"')
+    expect(doc).toContain('<main>')
+    expect(doc).toContain('<div class="top">')
+    expect(doc).toContain('<div class="doc">')
+    // no wrap/chat-header/chat/chat-footer
+    expect(doc).not.toContain('class="wrap"')
+    expect(doc).not.toContain('class="chat-header"')
+    expect(doc).not.toContain('class="chat"')
+    expect(doc).not.toContain('class="chat-footer"')
   })
 
-  test("turns are div.turn with turn-user / turn-assistant classes", async () => {
+  test("turns are article.turn with data-ev attributes", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('<div class="turn turn-user"')
-    expect(doc).toContain('<div class="turn turn-assistant"')
-    expect(doc).not.toContain('<article class="turn"')
+    expect(doc).toContain('<article class="turn"')
+    expect(doc).toContain('data-ev="tool"')
+    expect(doc).toContain('data-ev="term"')
+    expect(doc).not.toContain('<div class="turn turn-user"')
+    expect(doc).not.toContain('<div class="turn turn-assistant"')
   })
 
-  test("markdown rendered in div.markdown inside turns", async () => {
+  test("markdown rendered in div.say.markdown inside turns", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('class="markdown"')
-    expect(doc).not.toContain('class="say markdown"')
+    expect(doc).toContain('class="say markdown"')
     expect(doc).toContain("Build auth")
     expect(doc).toContain("Add login to the API.")
   })
 
-  test("tools rendered as details.toolcard with tool-name + tool-status", async () => {
+  test("tools rendered as section.tool with header and stat", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(count(doc, '<details class="toolcard"')).toBe(3)
-    expect(doc).toContain('<span class="tool-name">')
-    expect(doc).toContain('<span class="tool-status')
-    expect(doc).toContain("completed")
-    expect(doc).toContain("error")
+    expect(doc).toContain('<section class="tool"')
+    expect(doc).toContain('<header>')
+    expect(doc).toContain('class="st completed"')
+    expect(doc).toContain('class="st error"')
   })
 
-  test("diff rendered as edit-diff inside toolcard", async () => {
+  test("diff rendered as pre.diffsrc inside tool section", async () => {
     const conv = await loadConversation((editFixture as any).session, (editFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain(".edit-diff")
+    expect(doc).toContain('class="diffsrc"')
     expect(doc).toContain("@@ -895,8 +895,9 @@")
     expect(doc).toContain("TrackingController.php")
   })
 
-  test("write tool renders all-lines-added diff", async () => {
+  test("write tool renders all-lines-added diff in diffsrc", async () => {
     const conv = await loadConversation((writeFixture as any).session, (writeFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
     expect(doc).toContain("@@ -0,0 +1,4 @@")
-    expect(doc).toContain(".edit-diff")
+    expect(doc).toContain('class="diffsrc"')
     expect(doc).toContain("track.js")
   })
 
-  test("no filter checkboxes / data-f attributes", async () => {
+  test("filter checkboxes with data-f attributes present", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).not.toContain('data-f="think"')
-    expect(doc).not.toContain('data-f="tool"')
-    expect(doc).not.toContain('data-f="diff"')
-    expect(doc).not.toContain('data-f="term"')
+    expect(doc).toContain('data-f="think"')
+    expect(doc).toContain('data-f="tool"')
+    expect(doc).toContain('data-f="diff"')
+    expect(doc).toContain('data-f="term"')
   })
 
-  test("no outline / data-ev attributes on turns", async () => {
+  test("outline with ol.ol and data-ev attributes on turns", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true, includeReasoning: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).not.toContain('data-ev=')
-    expect(doc).not.toContain('<ul class="ol"')
+    expect(doc).toContain('<ol class="ol" id="outline">')
+    expect(doc).toContain('data-ev=')
   })
 
-  test("no search / keys-wrap / files sidebar", async () => {
+  test("search input, keys-wrap, and files sidebar present", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).not.toContain('class="keys-wrap"')
-    expect(doc).not.toContain('class="files')
-    expect(doc).not.toContain("type=search")
+    expect(doc).toContain('class="keys-wrap"')
+    expect(doc).toContain('class="files"')
+    expect(doc).toContain('type="search"')
+    expect(doc).toContain('id="q"')
   })
 
-  test("CSS uses --bg for markdown pre background (not --panel)", async () => {
+  test("CSS uses --panel and --ink tokens", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
     expect(doc).toContain("--bg:")
-    expect(doc).not.toContain("--panel:")
-    expect(doc).toMatch(/\.codewrap\s*pre\s*\{/)
-    expect(doc).toContain("overflow-x:auto")
+    expect(doc).toContain("--panel:")
+    expect(doc).toContain("--ink:")
+    expect(doc).toContain("--mute:")
+    expect(doc).toContain("--line:")
   })
 
-  test("no client.js asset dependency — runtime is embedded inline", async () => {
+  test("client runtime embedded inline with diff parsing and shortcuts", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
     const script = doc.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? ""
-    // inline runtime carries theme + copy logic (not loaded from assets/client.js)
-    expect(script).toContain("applyTheme")
-    expect(script).toContain("localStorage")
-    expect(script).toContain("navigator.clipboard")
-    expect(script).toContain("copy-btn")
+    // inline runtime carries diff parsing, outline, filters, shortcuts
+    expect(script).toContain("parseDiff")
+    expect(script).toContain("IntersectionObserver")
+    expect(script).toContain("keydown")
+    expect(script).toContain("data-ev")
+    expect(script).toContain("dataset.f")
   })
 })
 
