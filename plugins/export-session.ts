@@ -1387,7 +1387,7 @@ export async function exportCurrentSessionV2(
   const cwd = ctx.location?.directory || process.cwd()
   const sessionForMeta = { ...(session ?? {}), id: session?.id ?? sessionID, directory: session?.directory ?? cwd }
   check()
-  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), opts, signal)
+  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), { ...opts, includeReasoning: true }, signal)
   check()
   const html = await renderDocument(conversation, opts, cwd)
   check()
