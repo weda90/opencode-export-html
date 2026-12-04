@@ -31,12 +31,12 @@ describe("export-html plugin V2 shape", () => {
       },
     }
     await (mod as any).setup(ctx)
-    const tool = added.find((t) => t.name === "export_session")
+    const tool = added.find((t) => t.name === "export_html")
     expect(tool).toBeDefined()
     expect(tool.description).toContain("HTML")
     expect(tool.input?.type).toBe("object")
-    // Legacy export_html tool should NOT be registered
-    const legacy = added.find((t) => t.name === "export_html")
+    // Legacy export_session tool should NOT be registered
+    const legacy = added.find((t) => t.name === "export_session")
     expect(legacy).toBeUndefined()
   })
 })

@@ -141,7 +141,8 @@ describe("expandHome", () => {
 describe("export-session command", () => {
   test("setup registers export_session and export-session", async () => {
     await withCtx(async (added) => {
-      expect(added.tools.map((tool) => tool.name)).toContain("export_session")
+      // Note: the merged branch uses export_html as the tool name
+      expect(added.tools.map((tool) => tool.name)).toContain("export_html")
       expect(added.commands.map((command) => command.name)).toContain("export-session")
     })
   })
