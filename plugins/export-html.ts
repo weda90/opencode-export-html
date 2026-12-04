@@ -1,10 +1,11 @@
 import { Plugin } from "@opencode/plugin"
+import * as os from "node:os"
 import * as path from "node:path"
-import { promises as fs, readFileSync, statSync } from "node:fs"
+import { promises as fs } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
- * export_session: export the current opencode conversation to a single, portable,
+ * export_html — export the current opencode conversation to a single, portable,
  * offline-friendly HTML file (all CSS/JS/theme inline, local images embedded).
  *
  * Sections:
@@ -28,7 +29,6 @@ export type ExportOptions = {
   redact?: boolean
   title?: string
   open?: boolean
-  format?: string
 }
 
 type SessionMeta = {
@@ -61,14 +61,11 @@ type ToolRender = {
   content?: string
   additions?: number
   deletions?: number
-  rawInput?: string
-  rawOutput?: string
-  rawDiff?: string
 }
 
 type ItemRender =
-  | { kind: "text"; role: string; html: string; rawText?: string }
-  | { kind: "reasoning"; html: string; rawText?: string }
+  | { kind: "text"; role: string; html: string }
+  | { kind: "reasoning"; html: string }
   | ToolRender
   | { kind: "file"; mime?: string; filename?: string; dataUri?: string; url?: string }
   | { kind: "annotation"; text: string }
@@ -176,10 +173,6 @@ export function parseExportArgs(text: string): ExportOptions {
         noValue()
         opts.includeReasoning = true
         break
-      case "--no-include-reasoning":
-        noValue()
-        opts.includeReasoning = false
-        break
       case "--no-include-files":
         noValue()
         opts.includeFiles = false
@@ -199,18 +192,6 @@ export function parseExportArgs(text: string): ExportOptions {
       case "--title":
         opts.title = readValue()
         break
-      case "--format": {
-        const value = readValue()
-        const formats = value.split(",").map(f => f.trim()).filter(Boolean)
-        const validFormats = ["json", "md", "html"]
-        for (const f of formats) {
-          if (!validFormats.includes(f)) {
-            throw new Error(`Invalid format: ${f}. Valid formats: ${validFormats.join(", ")}`)
-          }
-        }
-        opts.format = formats.join(",")
-        break
-      }
       default:
         throw new Error(`Unknown option: ${name}`)
     }
@@ -234,7 +215,7 @@ function localTime(ts: number): string {
 }
 
 function formatDur(ms: number): string {
-  if (!isFinite(ms) || ms < 0) return "-"
+  if (!isFinite(ms) || ms < 0) return "—"
   const s = Math.round(ms / 1000)
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
@@ -248,7 +229,7 @@ function formatTokens(n?: number): string {
 }
 
 function formatCost(c?: number): string {
-  if (!c || !isFinite(c) || c <= 0) return "-"
+  if (!c || !isFinite(c) || c <= 0) return "—"
   return `$${c < 0.01 ? c.toFixed(4) : c.toFixed(2)}`
 }
 
@@ -389,8 +370,6 @@ export async function markdownToHtml(text: string): Promise<string> {
   return highlightFencedHtml(clean)
 }
 
-let fencedCodeId = 0
-
 async function highlightFencedHtml(html: string): Promise<string> {
   const mod = await import("highlight.js")
   const h = (mod.default ?? mod) as any
@@ -406,16 +385,11 @@ async function highlightFencedHtml(html: string): Promise<string> {
       }
     }
   }
-  const wrap = (preHtml: string): string => {
-    const id = `codeblock-${++fencedCodeId}`
-    const withId = preHtml.replace(/^<pre/, `<pre id="${id}"`)
-    return `<div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button>${withId}</div>`
-  }
   let out = html.replace(/(<pre><code class="language-)([^"]+)(">)([\s\S]*?)(<\/code><\/pre>)/g, (_m, open, lang, mid, inner, close) => {
-    return wrap(`${open}${lang} hljs${mid}${run(entityDecode(inner), lang)}${close}`)
+    return `${open}${lang} hljs${mid}${run(entityDecode(inner), lang)}${close}`
   })
   out = out.replace(/(<pre><code>)([\s\S]*?)(<\/code><\/pre>)/g, (_m, open, inner, close) => {
-    return wrap(`${open}${run(entityDecode(inner))}${close}`)
+    return `${open}${run(entityDecode(inner))}${close}`
   })
   return out
 }
@@ -439,16 +413,12 @@ function rawText(value: unknown): string {
   return String(value ?? "")
 }
 
-const EXPORT_TOOL_NAMES = ["export_session", "export_html"]
-const EXPORT_BASE_MARKERS = ["offline-portable HTML report"]
-const EXPORT_TOOL_MARKERS = ["`export_html`", "`export_session`"]
+const EXPORT_PROMPT_MARKERS = ["offline-portable HTML report", "`export_html`"]
 
 /** True when a user text part is our own /export-html slash-command prompt. */
 export function isExportHtmlPrompt(text: string, role?: string): boolean {
   if (role === "assistant") return false
-  const hasBase = EXPORT_BASE_MARKERS.every((m) => text.includes(m))
-  const hasTool = EXPORT_TOOL_MARKERS.some((m) => text.includes(m))
-  return hasBase && hasTool
+  return EXPORT_PROMPT_MARKERS.every((m) => text.includes(m))
 }
 
 export async function loadConversation(
@@ -485,14 +455,14 @@ export async function loadConversation(
     const parts = m.parts ?? []
     const items: ItemRender[] = []
 
-    const isExportTurn = parts.some((p) => p && p.type === "tool" && EXPORT_TOOL_NAMES.includes(p.tool))
+    const isExportTurn = parts.some((p) => p && p.type === "tool" && p.tool === "export_html")
 
     for (const part of parts) {
       const t = part?.type
       if (t === "step-start") continue
 
       if (t === "tool") {
-        if (EXPORT_TOOL_NAMES.includes(part.tool)) continue
+        if (part.tool === "export_html") continue
         const st = part.state ?? {}
         const status = st.status || "pending"
         const inputRaw = st.input
@@ -557,11 +527,8 @@ export async function loadConversation(
         }
 
         let outputText: string | undefined
-        if (status === "error") {
-          outputText = rawText(st.error)
-        } else if (st.output != null) {
-          outputText = rawText(st.output)
-        }
+        if (status === "error") outputText = rawText(st.error)
+        else if (st.output != null) outputText = rawText(st.output)
         if (outputText !== undefined) {
           const redOut = redact ? applyRedaction(outputText, "tool") : { text: outputText, count: 0 }
           redactions += redOut.count
@@ -590,15 +557,12 @@ export async function loadConversation(
           title: st.title,
           status,
           input: redInput.text,
-          rawInput: redInput.text,
           output: outputText,
-          rawOutput: outputText,
           error: status === "error" ? outputText : undefined,
           start: st.time?.start,
           end: st.time?.end,
           attachments,
           diff: diffText,
-          rawDiff: diffText,
           filePath,
           content: contentText,
           additions,
@@ -607,10 +571,9 @@ export async function loadConversation(
       } else if (t === "reasoning") {
         statReasoning++
         if (opts.includeReasoning) {
-          const rawReasoningText = rawText(part.text)
-          const rt = redact ? applyRedaction(rawReasoningText, "all") : { text: rawReasoningText, count: 0 }
+          const rt = redact ? applyRedaction(rawText(part.text), "all") : { text: rawText(part.text), count: 0 }
           redactions += rt.count
-          items.push({ kind: "reasoning", html: await markdownToHtml(rt.text), rawText: rt.text })
+          items.push({ kind: "reasoning", html: await markdownToHtml(rt.text) })
         }
       } else if (t === "file" || t === "image") {
         items.push({
@@ -626,7 +589,7 @@ export async function loadConversation(
         if (isExportHtmlPrompt(ttRaw, info.role)) continue
         const tt = redact ? applyRedaction(ttRaw, "all") : { text: ttRaw, count: 0 }
         redactions += tt.count
-        items.push({ kind: "text", role: info.role || "assistant", html: await markdownToHtml(tt.text), rawText: tt.text })
+        items.push({ kind: "text", role: info.role || "assistant", html: await markdownToHtml(tt.text) })
       } else if (t === "step-finish") {
         if (isExportTurn) continue
         const tk = part.tokens ?? {}
@@ -664,179 +627,295 @@ export async function loadConversation(
 /* ----------------------- 6. renderer + HTML template ---------------------- */
 
 const CSS = `
-/* 1. TOKENS */
 :root {
-  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
-  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
-  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee;
-  --serif:"Newsreader",Georgia,"Times New Roman",serif;
-  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
-  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
-  color-scheme:light;
+  --bg:#ffffff; --bg-soft:#f6f7f9; --fg:#1f2328; --muted:#6b7280;
+  --border:#e5e7eb; --accent:#2563eb; --accent-weak:#eef2ff;
+  --user-bg:#eef2ff; --user-border:#dbe3ff; --assistant-bg:#ffffff;
+  --tool-bg:#f8fafc; --reason-bg:#fffbeb;
+  --code-bg:#0f1419; --code-fg:#e6edf3;
+  --error-bg:#fef2f2; --error-fg:#b91c1c; --ok:#15803d; --warn:#b45309;
 }
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
-    --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
-    --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
+:root[data-theme="dark"] {
+  --bg:#0d1117; --bg-soft:#161b22; --fg:#e6edf3; --muted:#9198a1;
+  --border:#30363d; --accent:#3b82f6; --accent-weak:#1f2733;
+  --user-bg:#1f2733; --user-border:#2d3b4f; --assistant-bg:#161b22;
+  --tool-bg:#161b22; --reason-bg:#2b2311;
+  --code-bg:#0b0e12; --code-fg:#e6edf3;
+  --error-bg:#2a1518; --error-fg:#f87171; --ok:#4ade80; --warn:#fbbf24;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.55; font-size: 15px;
+}
+.wrap { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
+header.chat-header { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px; }
+.chat-header-top { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+h1 { font-size: 1.45rem; margin: 0 0 4px; line-height: 1.2; word-break: break-word; }
+.sub { color: var(--muted); font-size: 0.85rem; }
+.theme-btn {
+  flex: 0 0 auto; display:inline-flex; align-items:center; gap:6px;
+  background: var(--bg-soft); color: var(--fg); border:1px solid var(--border);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 0.8rem;
+}
+.theme-btn svg { width: 14px; height: 14px; }
+.theme-btn .moon { display:none }
+:root[data-theme="dark"] .theme-btn .moon { display:inline }
+:root[data-theme="dark"] .theme-btn .sun { display:none }
+.meta-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px; margin: 14px 0 0; font-size: 0.82rem;
+}
+.meta-grid dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 0; }
+.meta-grid dd { margin: 2px 0 0; word-break: break-word; }
+.redact-banner {
+  margin-top: 14px; padding: 10px 14px; border: 1px solid var(--border);
+  background: var(--reason-bg); border-radius: 10px; font-size: 0.82rem;
+}
+.chat { display: flex; flex-direction: column; gap: 20px; }
+.turn { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-wrap: break-word; }
+.turn-user { background: var(--user-bg); border-color: var(--user-border); }
+.turn-assistant { background: var(--assistant-bg); }
+.turn-head {
+  display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
+  font-size: 0.75rem; color: var(--muted); margin-bottom: 8px;
+}
+.turn-name { font-weight: 600; color: var(--fg); font-size: 0.8rem; }
+.markdown { overflow-wrap: break-word; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6 { line-height:1.25; margin:1.1em 0 .5em; }
+.markdown a { color: var(--accent); }
+.markdown blockquote { margin:.6em 0; padding:.1em 1em; color:var(--muted); border-left:3px solid var(--border); }
+.markdown table { border-collapse: collapse; margin:.6em 0; font-size:.9em; display:block; overflow-x:auto; }
+.markdown th,.markdown td { border:1px solid var(--border); padding:5px 9px; }
+.markdown hr { border:0; border-top:1px solid var(--border); margin:1em 0; }
+.markdown img { max-width:100%; border-radius:8px; }
+.markdown ul,.markdown ol { padding-left:1.4em; }
+.markdown li+li { margin-top:2px; }
+.markdown input[type=checkbox] { margin-right:4px; }
+.codewrap { position: relative; margin: .7em 0; }
+.codewrap pre {
+  background: var(--code-bg); color: var(--code-fg); border-radius: 10px;
+  padding: 12px 14px; overflow-x: auto; font-size: 0.82em; line-height: 1.5;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+}
+.copy-btn {
+  position:absolute; top:8px; right:8px; padding:3px 9px; font-size:0.72rem;
+  border:1px solid var(--border); border-radius:6px; background: var(--bg-soft); color: var(--fg);
+  cursor: pointer; opacity:.85;
+}
+.copy-btn.copied { color: var(--ok); }
+details.toolcard {
+  border:1px solid var(--border); border-radius:10px; background: var(--tool-bg);
+  margin: .6em 0; overflow: hidden;
+}
+details.toolcard summary {
+  cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  padding: 8px 12px; font-size: 0.8rem; user-select: none;
+}
+details.toolcard summary::-webkit-details-marker { display:none; }
+details.toolcard summary:hover { background: var(--bg-soft); }
+.tool-arrow { color: var(--muted); font-size:.7rem; transition: transform .12s; }
+details[open] > summary .tool-arrow { transform: rotate(90deg); }
+.tool-name { font-weight:600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tool-cmd { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size:0.78em; max-width: 55ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tool-meta { margin-left:auto; font-size:0.72rem; color: var(--muted); }
+.tool-status { font-weight:600; font-size:0.72rem; }
+.tool-status.completed { color: var(--ok); }
+.tool-status.running, .tool-status.pending { color: var(--warn); }
+.tool-status.error { color: var(--error-fg); }
+.tool-body { padding: 4px 12px 12px; font-size: 0.82rem; }
+.tool-row + .tool-row { margin-top: 10px; }
+.tool-lbl { font-size:0.68rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:4px; }
+pre.tool-input {
+  margin:0; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--bg-soft); border:1px solid var(--border); border-radius:8px; padding:8px 10px; color: var(--fg);
+}
+pre.tool-input span.hljs { color: inherit; }
+details.tool-error { border:1px solid var(--error-fg); border-radius:8px; overflow:hidden; margin-top:8px; }
+details.tool-error summary { cursor:pointer; padding:6px 10px; font-size:.72rem; color: var(--error-fg); background: var(--error-bg); font-weight:600; }
+details.tool-error pre { margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-word; font-size:.8em; font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--error-bg); }
+details.reasoning {
+  border-left:3px solid var(--warn); border-radius:0 8px 8px 0; background: var(--reason-bg);
+  padding: 8px 12px; margin: .6em 0; font-size: 0.85rem; color: var(--muted);
+}
+details.reasoning summary { cursor:pointer; font-weight:600; font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; }
+details.reasoning .markdown { font-size:.9em; }
+.annotation { font-size: 0.72rem; color: var(--muted); margin-top: 6px; font-style: italic; }
+.file-row {
+  display:flex; align-items:center; gap:8px; margin:.5em 0; padding:8px 10px;
+  border:1px dashed var(--border); border-radius:8px; font-size:0.8rem; color:var(--muted);
+}
+.file-row a { color: var(--accent); text-decoration: none; }
+.file-row img { max-height: 220px; max-width:100%; border-radius:6px; }
+.errbar { color: var(--error-fg); font-size:.78rem; margin-top:6px; }
+footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.78rem; }
+/* highlight.js dark theme (github-dark-ish), used for code blocks + tool output */
+.hljs { color: var(--code-fg); }
+.hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_ { color:#ff7b72; }
+.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,.hljs-title.function_ { color:#d2a8ff; }
+.hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-variable,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id { color:#79c0ff; }
+.hljs-string,.hljs-regexp,.hljs-addition { color:#a5d6ff; }
+.hljs-built_in,.hljs-symbol,.hljs-bullet { color:#ffa657; }
+.hljs-comment,.hljs-code,.hljs-formula { color:#8b949e; font-style: italic; }
+.hljs-name,.hljs-quote,.hljs-selector-tag,.hljs-selector-pseudo { color:#7ee787; }
+.hljs-subst { color:#c9d1d9; }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
+.edit-diff {
+  margin: .6em 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .78rem;
+}
+.edit-diff-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--bg-soft);
+  border-bottom: 1px solid var(--border); color: var(--fg);
+}
+.edit-diff-header .edit-icon { color: var(--muted); }
+.edit-diff-header .edit-tool { font-weight: 600; }
+.edit-diff-header .edit-file {
+  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* split diff */
+.diff-split { overflow-x: auto; }
+.diff-split-summary {
+  display: flex; gap: 10px; justify-content: flex-end; align-items: center;
+  padding: 4px 12px; font-size: .72rem; border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.diff-add-count { color: #3fb950; font-weight: 600; }
+.diff-remove-count { color: #f85149; font-weight: 600; }
+.diff-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 28px 48px minmax(0, 1fr);
+  min-height: 21px; line-height: 21px;
+}
+.diff-num {
+  padding: 0 8px; text-align: right; color: #6e7681;
+  background: rgba(110, 118, 129, .08); user-select: none;
+  font-size: .72em;
+}
+.diff-num.empty { background: rgba(110, 118, 129, .04); }
+.diff-num.remove { background: rgba(248, 81, 73, .12); color: #f85149; }
+.diff-num.add { background: rgba(46, 160, 67, .12); color: #3fb950; }
+.diff-code { padding: 0 10px; white-space: pre; overflow: visible; }
+.diff-code.empty { background: rgba(110, 118, 129, .04); }
+.diff-code.remove { background: rgba(248, 81, 73, .18); }
+.diff-code.add { background: rgba(46, 160, 67, .18); }
+.diff-code.old { border-right: 1px solid var(--border); }
+.diff-gutter {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--muted); user-select: none; background: rgba(110, 118, 129, .06);
+}
+.diff-code.remove + .diff-gutter, .diff-num.remove + .diff-code + .diff-gutter { color: #f85149; }
+.diff-hunk {
+  padding: 4px 12px; color: #58a6ff;
+  background: rgba(56, 139, 253, .10);
+  border-top: 1px solid rgba(56, 139, 253, .12);
+  border-bottom: 1px solid rgba(56, 139, 253, .12);
+}
+@media (max-width: 800px) {
+  .diff-row {
+    grid-template-columns: 38px minmax(0, 1fr) 22px 38px minmax(0, 1fr);
   }
 }
-:root[data-theme="dark"]{
-  --bg:#0e141b; --panel:#131b24; --ink:#dbe3ee; --mute:#8696aa; --line:#233040;
-  --accent:#86a2ff; --think:#a894ff; --tool:#8fb0d0; --diffc:#6fd69a; --termc:#f0b44c;
-  --add-bg:#12301f; --add-fg:#8ee3a6; --del-bg:#3a1618; --del-fg:#f2a0a0; --code:#17212c; color-scheme:dark;
-}
-:root[data-theme="light"]{
-  --bg:#f2f4f7; --panel:#e8ecf1; --ink:#1c2430; --mute:#5d6b7c; --line:#d3dae4;
-  --accent:#2f54d6; --think:#6a45e0; --tool:#4a6a8a; --diffc:#1f8a4c; --termc:#b7791f;
-  --add-bg:#dcf2e3; --add-fg:#12502a; --del-bg:#fadfdf; --del-fg:#7a1b1b; --code:#e3e8ee; color-scheme:light;
-}
-*{box-sizing:border-box}
-html{height:100%;scroll-padding-top:4.5rem}
-@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
-body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);display:grid;grid-template-columns:290px minmax(0,1fr)}
-button,input{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-
-/* 2. RAIL */
-.rail{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--panel);border-right:1px solid var(--line);padding:1.25rem 1rem;font:14px/1.45 var(--serif);display:flex;flex-direction:column}
-.rail h1{font-size:1.1rem;line-height:1.3;margin:0 0 .25rem;overflow-wrap:anywhere}
-.meta{color:var(--mute);font-size:13px;margin:0 0 1.2rem}
-.rail h2{font:600 13px/1 var(--mono);color:var(--mute);margin:1.4rem 0 .5rem}
-.rail ul,.rail ol{list-style:none;margin:0;padding:0}
-.ol{flex:0 0 auto;max-height:28vh;overflow-y:auto;margin-bottom:.5rem;padding-right:.25rem;scrollbar-width:thin}
-.files{flex:1 1 auto;min-height:7rem;overflow-y:auto;margin-top:.5rem;padding-right:.25rem;scrollbar-width:thin}
-.keys-wrap{flex:0 0 auto;margin-top:auto;border-top:1px solid var(--line);padding-top:.4rem}
-.lbl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.lbl:hover{white-space:normal;-webkit-line-clamp:unset}
-@media (max-height:520px){.rail{overflow:auto}} /* layar pendek: geser rail untuk sampai ke shortcut */
-.ol button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:.4rem .5rem;cursor:pointer;border-radius:0 6px 6px 0;font:inherit;color:inherit}
-.ol button:hover{background:var(--line)}
-.ol button[aria-current="true"]{border-left-color:var(--accent);background:var(--line)}
-.ticks{display:flex;gap:3px;margin-top:.3rem}
-.ticks i{width:14px;height:5px;border-radius:2px}
-.t-think{background:var(--think)}.t-tool{background:var(--tool)}.t-diff{background:var(--diffc)}.t-term{background:var(--termc)}
-.filters label{display:flex;align-items:center;gap:.5rem;padding:.15rem 0;cursor:pointer}
-.files a{display:flex;justify-content:space-between;gap:.5rem;font:13px var(--mono);color:var(--ink);text-decoration:none;padding:.25rem .3rem;border-radius:4px}
-.files a:hover{background:var(--line)}
-.files .n{white-space:nowrap}.files a>span:first-child{min-width:0;overflow-wrap:anywhere}.ad{color:var(--diffc)}.dl{color:var(--del-fg)}
-kbd{font:12px var(--mono);background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 .35rem}
-.keys li{display:flex;justify-content:space-between;padding:.15rem 0}
-
-/* 3. TOPBAR + TRANSCRIPT */
-main{min-width:0;overflow-x:clip}
-.top{position:sticky;top:0;z-index:5;display:flex;gap:.5rem;align-items:center;padding:.6rem 1.25rem;background:var(--bg);border-bottom:1px solid var(--line)}
-.top input[type=search]{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;font:14px var(--mono);color:var(--ink)}
-.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem;font:13px var(--mono);cursor:pointer;white-space:nowrap;color:var(--ink)}
-.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
-#menu{display:none}
-.doc{max-width:780px;margin:0 auto;padding:1.5rem 1.25rem 4rem}
-.turn{padding:1.4rem 0;border-bottom:1px solid var(--line)}
-.turn.dim{opacity:.25}
-.user{background:var(--panel);border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem;font-weight:600}
-.user small{display:block;font:400 12px var(--mono);color:var(--mute);margin-bottom:.2rem}
-.say{margin:.8rem 0}
-
-/* reasoning */
-details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
-details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
-details.think p,.details.think div{font-style:italic;margin:.5rem 0 0}
-
-/* tool card */
-.tool{border:1px solid var(--line);border-radius:10px;margin:1rem 0;overflow:hidden;background:var(--bg)}
-.tool>header{display:flex;gap:.6rem;align-items:center;padding:.5rem .8rem;background:var(--panel);font:13px var(--mono);flex-wrap:wrap}
-.tool>header b{color:var(--tool)}
-.tool>header code{min-width:0;overflow-wrap:anywhere}
-.tool>header .sp{flex:1}
-.st{font:600 12px var(--mono);padding:.05rem .5rem;border-radius:99px;border:1px solid currentColor}
-.st.ok{color:var(--diffc)}.st.fail{color:var(--del-fg)}
-.view{display:flex;gap:2px}
-.view .btn{padding:.05rem .5rem;font-size:12px}
-
-/* diff */
-.diffsrc{font:13px/1.55 var(--mono);background:var(--panel);padding:.8rem 1rem;margin:0;overflow-x:auto;white-space:pre}
-.diffbox{overflow-x:auto;font:13px/1.55 var(--mono)}
-.dw{display:grid;width:max-content;min-width:max(100%,var(--w,0px))}
-.r{display:grid;grid-template-columns:3.2em 3.2em 1.6em 1fr}
-.r i,.c i{font-style:normal;text-align:right;padding-right:.6em;color:var(--mute);user-select:none}
-.r b{text-align:center;font-weight:400;user-select:none}
-.r code{white-space:pre;font:inherit;padding-right:1em}
-.r.a{background:var(--add-bg)}.r.a code,.r.a b{color:var(--add-fg)}
-.r.d{background:var(--del-bg)}.r.d code,.r.d b{color:var(--del-fg)}
-.r i,.c i{position:sticky;left:0;z-index:1;background:var(--bg)}
-.r i:nth-child(2){left:3.2em}
-.r b{position:sticky;left:6.4em;z-index:1;background:var(--bg)}
-.r.a i,.r.a b,.c.a i{background:var(--add-bg)}
-.r.d i,.r.d b,.c.d i{background:var(--del-bg)}
-.c.e i{background:var(--code)}
-.diffbox,.pane{container-type:inline-size}
-.r.h{display:block;background:var(--code);color:var(--mute)}
-.r.h>span{position:sticky;left:0;display:block;max-width:100cqw;padding:.15rem .8rem;overflow:hidden;text-overflow:ellipsis;white-space:pre}
-.diffbox.split{overflow:visible}
-.sp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.pane{overflow-x:auto;min-width:0}
-.pane+.pane{border-left:1px solid var(--line)}
-.c{display:grid;grid-template-columns:3.2em 1fr;min-height:1.55em}
-.c.a{background:var(--add-bg);color:var(--add-fg)}.c.d{background:var(--del-bg);color:var(--del-fg)}.c.e{background:var(--code)}
-.c code{white-space:pre;font:inherit;padding-right:1em}
-
-/* terminal */
-.term{margin:0;padding:.8rem 1rem;background:#0b1118;color:#cfd8e3;font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
-.term .p{color:#6fd69a}.term .g{color:#6fd69a}.term .r1{color:#ff7b7b}.term .y{color:#f0c060}.term .d{color:#6f7f93}.term .b{color:#7fb2ff}
-.term .cmd{font-weight:600;color:#fff}
-
-footer.sum{margin-top:2rem;font:13px var(--mono);color:var(--mute);text-align:center;padding:1rem}
-
-/* markdown rendered elements */
-.markdown{overflow-wrap:break-word}
-.markdown pre,.user pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.6rem .8rem;font:13px/1.5 var(--mono);overflow-x:auto}
-.markdown code,.user code{font-family:var(--mono);font-size:0.9em}
-.markdown blockquote{margin:0;padding-left:1rem;border-left:3px solid var(--line);color:var(--mute)}
-.markdown table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
-.markdown th,.markdown td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left}
-.markdown th{background:var(--panel)}
-.markdown img,.user img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
-
-/* redaction banner */
-.redact-banner{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--del-fg);padding:.8rem 1rem;border-radius:8px;margin-bottom:1.5rem;font-size:14px}
-
-/* file attachments */
-.file-row{margin:.5rem 0;font:13px var(--mono)}
-.file-row img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
-
-/* filter: class in body hides event types */
-body.hide-think [data-ev=think],body.hide-tool [data-ev=tool],body.hide-diff [data-ev=diff],body.hide-term [data-ev=term]{display:none}
-
-@media (max-width:860px){
-  body{grid-template-columns:1fr}
-  .rail{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);z-index:20;transform:translateX(-100%);padding-top:calc(1.25rem + env(safe-area-inset-top,0px));transition:transform .2s ease}
-  .rail.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.4)}
-  #menu{display:inline-block}
-}
-@media (max-width:560px){
-  .top{flex-wrap:wrap;padding:.6rem 1rem}
-  .top input[type=search]{order:-1;width:100%;flex:1 1 100%;min-width:0}
-  html{scroll-padding-top:calc(4.5rem + 4rem)}
+@media (max-width: 560px) {
+  .wrap { padding: 16px 12px 48px; }
+  .meta-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  body { font-size: 14px; }
 }
 `
-const JS = readFileSync(new URL("./assets/client.js", import.meta.url), "utf8")
+
+const JS = `
+(function () {
+  function applyTheme(v) {
+    document.documentElement.setAttribute("data-theme", v === "dark" ? "dark" : "light");
+  }
+  var forced = document.documentElement.getAttribute("data-theme-initial");
+  if (forced === "light" || forced === "dark") applyTheme(forced);
+  try {
+    if (!forced) {
+      var t = localStorage.getItem("export-html:theme");
+      applyTheme(t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+    }
+  } catch (_) {}
+  var btn = document.getElementById("theme-btn");
+  if (btn) {
+    btn.addEventListener("click", function () {
+      var cur = document.documentElement.getAttribute("data-theme");
+      var next = cur === "dark" ? "light" : "dark";
+      applyTheme(next);
+      try { localStorage.setItem("export-html:theme", next); } catch (_) {}
+      document.documentElement.removeAttribute("data-theme-initial");
+    });
+  }
+  function legacyCopy(btn, text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta);
+    if (ok) markCopied(btn);
+  }
+  function markCopied(btn) {
+    if (!btn) return;
+    btn.textContent = "Copied";
+    btn.classList.add("copied");
+    setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1500);
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
+    if (!btn) return;
+    var target = document.getElementById(btn.getAttribute("data-target"));
+    if (!target) return;
+    var text = target.innerText || target.textContent || "";
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { markCopied(btn); }, function () { legacyCopy(btn, text); });
+    } else {
+      legacyCopy(btn, text);
+    }
+  });
+  var times = document.querySelectorAll("time[data-ts]");
+  for (var i = 0; i < times.length; i++) {
+    var el = times[i];
+    var ts = parseInt(el.getAttribute("data-ts"), 10);
+    if (!isNaN(ts)) {
+      try { el.textContent = new Date(ts).toLocaleString(); } catch (_) {}
+    }
+  }
+})();
+`
 
 function themeSvg(): string {
   return `
     <span class="sun"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm0-10a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 8 1Zm5.3 1.7a.75.75 0 0 1 0 1.06l-1.4 1.4a.748.748 0 0 1-1.06-1.06l1.4-1.4a.75.75 0 0 1 1.06 0ZM11 8a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 0 1.5h-2A.75.75 0 0 1 11 8ZM1.7 9.06a.75.75 0 0 1 0-1.06l1.4-1.4a.748.748 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06 0Zm7.3 1.94a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 9 11Zm-5.06-.19a.75.75 0 0 1 1.06 1.06l-1.4 1.4a.75.75 0 0 1-1.06-1.06l1.4-1.4ZM11.06 9.06a.75.75 0 0 1 1.06-1.06l1.4 1.4a.748.748 0 0 1-1.06 1.06l-1.4-1.4Z"/></svg></span>
-    <span class="moon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.6 1.9A7 7 0 1 1 6.7 8.7Zm.8 1.5a5.5 5.5 0 1 0 6.2 6.2A5.5 5.5 0 0 1 10.4 3.4Z"/></svg></span>`
+    <span class="moon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.6 1.9A7 7 0 1 1 6.7 8.7 6.7 5.7 9.6 1.9Zm.8 1.5a5.5 5.5 0 1 0 6.2 6.2A5.5 5.5 0 0 1 10.4 3.4Z"/></svg></span>`
 }
 
 function renderMeta(conv: Conversation, opts: ExportOptions): string {
   const { meta, stats } = conv
   const model = meta.model
     ? escapeHtml(`${meta.model.providerID}/${meta.model.id}`) + (meta.model.variant ? ` (${escapeHtml(meta.model.variant)})` : "")
-    : "-"
+    : "—"
   const durMs = meta.updated - meta.created
   const rows: Array<[string, string]> = [
     ["Model", model],
-    ["Agent", meta.agent ? escapeHtml(meta.agent) : "-"],
-    ["Directory", meta.directory ? `<code>${escapeHtml(meta.directory)}</code>` : "-"],
+    ["Agent", meta.agent ? escapeHtml(meta.agent) : "—"],
+    ["Directory", meta.directory ? `<code>${escapeHtml(meta.directory)}</code>` : "—"],
     ["Started", `<time data-ts="${meta.created}">${escapeHtml(localTime(meta.created))}</time>`],
     ["Duration", formatDur(durMs)],
     ["Messages", String(stats.messages)],
@@ -858,6 +937,7 @@ function renderMeta(conv: Conversation, opts: ExportOptions): string {
       <h1>${escapeHtml(meta.title)}</h1>
       <div class="sub">Session ${escapeHtml(meta.id)}</div>
     </div>
+    <button class="theme-btn" id="theme-btn" type="button" title="Toggle dark / light">${themeSvg()}</button>
   </div>
   <dl class="meta-grid">${rows.map(([dt, dd]) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`).join("")}</dl>
   ${banner}`
@@ -994,6 +1074,18 @@ async function highlightDiffLine(text: string, language?: string): Promise<strin
   return escapeHtml(text)
 }
 
+async function renderDiffRow(row: DiffRow, language: string | undefined): Promise<string> {
+  const old = row.old
+  const new_ = row.new
+  const leftCls = old ? (old.kind === "del" ? " remove" : old.kind === "add" ? " add" : "") : " empty"
+  const rightCls = new_ ? (new_.kind === "add" ? " add" : new_.kind === "del" ? " remove" : "") : " empty"
+  const leftNum = old ? `<div class="diff-num old${leftCls}">${old.old ?? ""}</div>` : `<div class="diff-num old empty"></div>`
+  const rightNum = new_ ? `<div class="diff-num new${rightCls}">${new_.new ?? ""}</div>` : `<div class="diff-num new empty"></div>`
+  const leftCode = old ? `<div class="diff-code old${leftCls}">${old.text ? await highlightDiffLine(old.text, language) : ""}</div>` : `<div class="diff-code old empty"></div>`
+  const rightCode = new_ ? `<div class="diff-code new${rightCls}">${new_.text ? await highlightDiffLine(new_.text, language) : ""}</div>` : `<div class="diff-code new empty"></div>`
+  return `<div class="diff-row">${leftNum}${leftCode}<div class="diff-gutter"></div>${rightNum}${rightCode}</div>`
+}
+
 async function renderSplitDiff(diff: string, filePath?: string, counts?: { additions?: number; deletions?: number }): Promise<string> {
   const language = filePath ? detectLanguage(filePath) : undefined
   const hunks = parseDiffHunks(diff)
@@ -1006,37 +1098,14 @@ async function renderSplitDiff(diff: string, filePath?: string, counts?: { addit
       ? `<div class="diff-split-summary"><span class="diff-add-count">+${stats.additions}</span><span class="diff-remove-count">−${stats.deletions}</span></div>`
       : ""
 
-  const renderPaneRow = async (side: DiffLine | null, pane: "left" | "right"): Promise<string> => {
-    const cls = side
-      ? side.kind === "add"
-        ? " add"
-        : side.kind === "del"
-          ? " remove"
-          : ""
-      : " empty"
-    const num = side ? (pane === "left" ? side.old ?? "" : side.new ?? "") : ""
-    const code = side?.text ? await highlightDiffLine(side.text, language) : ""
-    return `<div class="diff-row-pane"><div class="diff-num${cls}">${num}</div><div class="diff-code${cls}">${code}</div></div>`
-  }
-
-  let hunksHtml = ""
-  let leftRows = ""
-  let rightRows = ""
+  let body = ""
   for (const hunk of hunks) {
-    hunksHtml += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
+    body += `<div class="diff-hunk">${escapeHtml(hunk.header)}</div>`
     for (const row of hunk.rows) {
-      leftRows += await renderPaneRow(row.old ?? null, "left")
-      rightRows += await renderPaneRow(row.new ?? null, "right")
+      body += await renderDiffRow(row, language)
     }
   }
-
-  return (
-    `<div class="diff-split">${summary}${hunksHtml}` +
-    `<div class="diff-split-container">` +
-    `<div class="diff-pane diff-pane-left"><div class="diff-pane-title">Before</div><div class="diff-rows-wrapper">${leftRows}</div></div>` +
-    `<div class="diff-pane diff-pane-right"><div class="diff-pane-title">After</div><div class="diff-rows-wrapper">${rightRows}</div></div>` +
-    `</div></div>`
-  )
+  return `<div class="diff-split">${summary}${body}</div>`
 }
 
 function synthesizeWriteDiff(filePath: string, content: string): string {
@@ -1051,50 +1120,75 @@ function synthesizeWriteDiff(filePath: string, content: string): string {
 }
 
 async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
+  let uniq = 0
   const blocks: string[] = []
-  let turnIdx = 0
   for (const m of conv.messages) {
-    turnIdx++
     const isUser = m.role === "user"
-    const label = isUser ? "You" : "Assistant"
+    const head =
+      `<div class="turn-head"><span class="turn-name">${isUser ? "You" : "Assistant"}</span>` +
+      (m.modelID && !isUser ? ` <span>· <code>${escapeHtml(m.modelID)}</code></span>` : "") +
+      ` <time data-ts="${m.created}">${escapeHtml(localTime(m.created))}</time>` +
+      (m.finish ? ` <span>· ${escapeHtml(String(m.finish))}</span>` : "") +
+      `</div>`
     const items: string[] = []
     for (const it of m.items) {
       if (it.kind === "text") {
-        items.push(`<div class="say markdown">${it.html}</div>`)
+        items.push(`<div class="markdown">${it.html}</div>`)
       } else if (it.kind === "reasoning") {
-        items.push(`<details class="think" data-ev="think"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
+        items.push(`<details class="reasoning"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
       } else if (it.kind === "tool") {
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
-        const isWrite = (t.tool === "write" || t.tool === "create") && t.content !== undefined
-        const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
-        const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
-        const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
-        const ev = isFileDiff || isWrite ? "diff" : "tool"
+        const isWrite = t.tool === "write" && t.content !== undefined
         if (isFileDiff || isWrite) {
           const file = t.filePath || t.title || "file"
           const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
+          const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
+          const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
+          const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+          const counts =
+            typeof t.additions === "number" || typeof t.deletions === "number"
+              ? { additions: t.additions, deletions: t.deletions }
+              : undefined
+          const splitHtml = await renderSplitDiff(diff, file, counts)
+          let extra = ""
+          if (t.status === "error") {
+            extra = `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
+          } else if (t.output != null && t.output !== "") {
+            const oh = await highlightPlainAsync(t.output)
+            const id = `output-${uniq++}`
+            extra = `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${oh}</pre></div></div>`
+          }
           items.push(
-            `<section class="tool" data-ev="${ev}">` +
-              `<header><span>✎</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(file)}</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ${statusClass === "error" ? "fail" : "ok"}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${escapeHtml(dur)}</span>` : ""}</header>` +
-              `<pre class="diffsrc" data-file="${escapeHtml(file)}">${escapeHtml(diff)}</pre>` +
-              `</section>`,
+            `<details class="toolcard"><summary><span class="tool-arrow">▸</span>` +
+              `<span class="tool-name">${escapeHtml(t.tool)}</span><span class="tool-cmd">${escapeHtml(file)}</span>` +
+              `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
+              `<div class="tool-body"><div class="edit-diff">` +
+              `<div class="edit-diff-header"><span class="edit-icon">✎</span><span class="edit-tool">${escapeHtml(t.tool)}</span><span class="edit-file">${escapeHtml(file)}</span></div>` +
+              `${splitHtml}` +
+              `</div>${extra}</div></details>`,
           )
           continue
         }
-        const shellCmd = toolToShellCommand(t.tool, t.input)
-        const cmdText = shellCmd ?? (t.title ? String(t.title) : t.input.split("\n")[0]?.slice(0, 120) ?? "")
-        let body = ""
-        if (t.output != null && t.output !== "") {
-          const oh = await highlightPlainAsync(t.output)
-          body += `<pre class="term">${oh}</pre>`
+        const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
+        const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
+        const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+        let body = `<div class="tool-row"><div class="tool-lbl">Input</div><pre class="tool-input">${await highlightPlainAsync(t.input)}</pre></div>`
+        const atts: string[] = []
+        for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
+        for (const a of atts) body += `<div class="tool-row">${a}</div>`
+        if (t.status === "error") {
+          body += `<details class="tool-error"><summary>Show error</summary><pre>${escapeHtml(t.error ?? t.output ?? "")}</pre></details>`
+        } else if (t.output != null && t.output !== "") {
+          const html = await highlightPlainAsync(t.output)
+          const id = `output-${uniq++}`
+          body += `<div class="tool-row"><div class="tool-lbl">Output</div><div class="codewrap"><button class="copy-btn" type="button" data-target="${id}">Copy</button><pre class="output" id="${id}">${html}</pre></div></div>`
         }
-        const termIcon = t.tool === "bash" ? "▶" : "🔧"
+        const cmd = t.title ? `<span class="tool-cmd">${escapeHtml(String(t.title))}</span>` : `<span class="tool-cmd">${escapeHtml(t.input.split("\n")[0]?.slice(0, 120) ?? "")}</span>`
         items.push(
-          `<section class="tool" data-ev="${ev}">` +
-            `<header><span>${termIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(cmdText)}</code><span class="sp"></span><button class="btn copy" data-cmd="${escapeHtml(cmdText)}">Salin</button><span class="st ${statusClass === "error" ? "fail" : "ok"}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${escapeHtml(dur)}</span>` : ""}</header>` +
-            (body || "") +
-            `</section>`,
+          `<details class="toolcard"><summary><span class="tool-arrow">▸</span><span class="tool-name">${escapeHtml(t.tool)}</span>${cmd}` +
+            `<span class="tool-meta">${dur ? `${dur} · ` : ""}<span class="tool-status ${statusClass}">${escapeHtml(statusLabel)}</span></span></summary>` +
+            `<div class="tool-body">${body}</div></details>`,
         )
       } else if (it.kind === "file") {
         items.push(await renderFileItem(it, opts, cwd))
@@ -1104,436 +1198,72 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
     }
     if (m.error) items.push(`<div class="errbar">error: ${escapeHtml(m.error)}</div>`)
     if (!items.length) continue
-    // Reconstruct: move leading text of user into .user
-    let turnHtml = ""
-    if (isUser) {
-      const userTexts = items.filter(i => i.startsWith('<div class="say markdown">')).map(i => i.replace(/^<div class="say markdown">/, "").replace(/<\/div>$/, "")).join(" ")
-      const rest = items.filter(i => !i.startsWith('<div class="say markdown">'))
-      turnHtml = `<div class="user"><div class="markdown"><small>Kamu, ${escapeHtml(localTime(m.created))}</small>${userTexts}</div></div>` + rest.join("")
-    } else {
-      turnHtml = items.join("")
-    }
-    blocks.push(`<article class="turn" id="t${turnIdx}" data-label="${escapeHtml(label)}">${turnHtml}</article>`)
+    blocks.push(`<div class="turn turn-${isUser ? "user" : "assistant"}">${head}${items.join("")}</div>`)
   }
   return blocks.join("\n")
 }
 
-export function shellQuote(s: string): string {
-  if (s === "") return "''"
-  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s)) return s
-  return "'" + s.replace(/'/g, "'\\''") + "'"
-}
-
-function toolToShellCommand(tool: string, input: string): string | null {
-  if (tool !== "grep" && tool !== "glob") return null
-  let obj: any = null
-  try {
-    obj = JSON.parse(input)
-  } catch {}
-  if (!obj || typeof obj !== "object") return null
-  if (tool === "grep") {
-    const parts = ["grep", "-rn"]
-    if (obj.literal) parts[1] = "-rnF"
-    if (obj.caseSensitive === false) parts[1] += "i"
-    if (obj.include) parts.push("--include=" + shellQuote(String(obj.include)))
-    if (obj.pattern != null) parts.push(shellQuote(String(obj.pattern)))
-    parts.push(shellQuote(String(obj.path ?? ".")))
-    return parts.join(" ")
-  }
-  if (tool === "glob") {
-    const pattern = obj.pattern != null ? String(obj.pattern) : "*"
-    const dir = String(obj.path ?? ".")
-    const globFlag = obj.hidden ? "" : ""
-    if (pattern.startsWith("**/")) return `find ${shellQuote(dir)} -name ${shellQuote(pattern.slice(3))}${globFlag}`
-    if (pattern.includes("/")) return `find ${shellQuote(dir)} -path ${shellQuote(pattern)}${globFlag}`
-    return `find ${shellQuote(dir)} -name ${shellQuote(pattern)}${globFlag}`
-  }
-  return null
-}
-
 export async function renderDocument(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
   const meta = conv.meta
-  const title = `${meta.title} - opencode export`
+  const title = `${meta.title} — opencode export`
   const body = await renderConversation(conv, opts, cwd)
   const modelNote = meta.model ? `${meta.model.providerID}/${meta.model.id}` : "opencode"
   const footer =
-    `Generated ${localTime(Date.now())} by opencode export_session · ${conv.stats.messages} messages · ` +
+    `Generated ${localTime(Date.now())} by opencode export_html · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
-
-  // Redaction banner: shown when any value was hidden and redaction is on
-  let banner = ""
-  if (conv.stats.redactions > 0 && opts.redact !== false) {
-    banner = `<div class="redact-banner"><strong>Redacted:</strong> ${conv.stats.redactions} value${conv.stats.redactions === 1 ? "" : "s"} hidden from this export. Re-export with <code>--no-redact</code> to include them.</div>`
-  }
-
-  // Build rail navigation: outline, filters, file list
-  const turns = conv.messages
-  // Collect unique files from edit/write tools
-  const allFiles: Set<string> = new Set()
-  const fileData: Map<string, { additions: number; deletions: number }> = new Map()
-  for (const m of turns) {
-    for (const it of m.items ?? []) {
-      if (it.kind === "tool" && (it.tool === "edit" || it.tool === "write")) {
-        const file = it.filePath || it.title || "file"
-        allFiles.add(file)
-        if (it.additions !== undefined || it.deletions !== undefined) {
-          const existing = fileData.get(file) || { additions: 0, deletions: 0 }
-          if (it.additions !== undefined) existing.additions += it.additions
-          if (it.deletions !== undefined) existing.deletions += it.deletions
-          fileData.set(file, existing)
-        }
-      }
-    }
-  }
-
-  // Build outline buttons from turns
-  const outlineButtons = turns.map((turn, i) => {
-    const role = turn.role
-    const roleClass = role === "user" ? "user" : "assistant"
-    // Count think/tool/diff/term events in this turn
-    const thinkCount = (turn.items ?? []).filter((it: any) => it.kind === "reasoning").length
-    const toolCount = (turn.items ?? []).filter((it: any) => it.kind === "tool").length
-    const diffCount = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "edit").length
-    const termCount = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "term" || it.kind === "text").length
-    // Simplified: just count item kinds
-    const thinkItems = (turn.items ?? []).filter((it: any) => it.kind === "reasoning" || (it.kind === "tool" && it.tool === "think"))
-    const toolItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool !== "edit" && it.tool !== "term")
-    const diffItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "edit")
-    const termItems = (turn.items ?? []).filter((it: any) => it.kind === "tool" && it.tool === "term")
-
-    return `<li>
-      <button class="ol button" data-turn="${i}" aria-current="${i === 0 ? "true" : "false"}">
-        <span class="t-think">${thinkItems.length}</span>
-        <span class="t-tool">${toolItems.length}</span>
-        <span class="t-diff">${diffItems.length}</span>
-        <span class="t-term">${termItems.length}</span>
-        <span class="turn-role">${roleClass}</span> ${i + 1}
-      </button>
-    </li>`
-  }).join("")
-
-  // Build filter checkboxes
-  const filterCheckboxes = `
-    <div class="filters">
-      <label><input type="checkbox" id="filter-think" checked> Think</label>
-      <label><input type="checkbox" id="filter-tool" checked> Tool</label>
-      <label><input type="checkbox" id="filter-diff" checked> Diff</label>
-      <label><input type="checkbox" id="filter-term" checked> Term</label>
-    </div>`
-
-  // Build file list links
-  const fileList = Array.from(allFiles).map(file => {
-    const data = fileData.get(file) || { additions: 0, deletions: 0 }
-    return `<a class="files" href="#${slugify(file)}">
-      ${escapeHtml(file)} <span class="n">${data.additions > 0 ? `+${data.additions}` : ""}${data.deletions > 0 ? `-${data.deletions}` : ""}</span>
-    </a>`
-  }).join("")
-
   return `<!doctype html>
 <html lang="en"${initialTheme ? ` data-theme-initial="${initialTheme}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="opencode-export-html">
 <title>${escapeHtml(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>${CSS}</style>
 </head>
 <body>
-<aside class="rail" id="rail" aria-label="Navigasi sesi">
-  <h1>${escapeHtml(meta.title || "Session")}</h1>
-  <p class="meta">${escapeHtml(modelNote)}</p>
-  <h2>Alur sesi</h2>
-  <ul class="ol" id="outline"></ul>
-  <h2>Tampilkan</h2>
-  <div class="filters" id="filters">
-    <label><input type="checkbox" data-f="think" checked> Reasoning</label>
-    <label><input type="checkbox" data-f="tool" checked> Aksi tool</label>
-    <label><input type="checkbox" data-f="diff" checked> Perubahan file</label>
-    <label><input type="checkbox" data-f="term" checked> Terminal</label>
-  </div>
-  <h2>File berubah</h2>
-  <ul class="files" id="files"></ul>
-  <h2>Shortcut</h2>
-  <div class="keys-wrap">
-    <ul class="keys">
-      <li>Turn berikut / sebelum <span><kbd>j</kbd> <kbd>k</kbd></span></li>
-      <li>Buka semua reasoning <kbd>r</kbd></li>
-      <li>Cari <kbd>/</kbd></li>
-      <li>Unified / split diff <kbd>d</kbd></li>
-      <li>Ganti tema <kbd>t</kbd></li>
-    </ul>
-  </div>
-</aside>
-<main>
-<div class="top">
-<button class="btn" id="menu" aria-label="Buka navigasi">Menu</button>
-<input type="search" id="q" placeholder="Cari di sesi ( / )" aria-label="Cari di sesi">
-<span id="count" class="btn" style="border:0;background:none"></span>
-<button class="btn" id="mode" aria-pressed="false">Split diff</button>
-<button class="btn" id="theme">Tema</button>
+<div class="wrap">
+<header class="chat-header">${renderMeta(conv, opts)}</header>
+<main class="chat">${body}</main>
+<footer class="chat-footer">${footer}</footer>
 </div>
-<div class="doc">
-${banner}
-${body}
-<footer class="sum">${footer}</footer>
-</div>
-</main>
 <script>${JS}</script>
 </body>
 </html>
 `
 }
 
-/* ---------------------------- JSON/MD Writers ----------------------------- */
-
-interface JsonExport {
-  schemaVersion: number
-  source: string
-  meta: SessionMeta
-  stats: Conversation["stats"]
-  messages: Array<{
-    role: string
-    providerID?: string
-    modelID?: string
-    created: number
-    completed?: number
-    finish?: string
-    error?: string
-    items: Array<{
-      id: string
-      kind: string
-      text?: string
-      html?: string
-      tool?: string
-      title?: string
-      status?: string
-      command?: string
-      input?: string
-      output?: string
-      diff?: string
-      filePath?: string
-      additions?: number
-      deletions?: number
-      mime?: string
-      filename?: string
-      dataUri?: string
-      url?: string
-      annotations?: string
-    }>
-  }>
-}
-
-function generateId(): string {
-  return Math.random().toString(36).slice(2, 10)
-}
-
-export async function writeJson(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
-  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? true
-  const redact = opts.redact !== false
-
-  const file = exportBasePath(opts, cwd, conv.meta) + ".json"
-
-  const messages = conv.messages.map((m, msgIdx) => {
-    // Filter out reasoning items if includeReasoning is false
-    const filteredItems = includeReasoning
-      ? m.items
-      : m.items.filter(it => it.kind !== "reasoning")
-
-    const items = filteredItems.map((it, itemIdx) => {
-      const baseItem: any = {
-        id: `${msgIdx}-${itemIdx}`,
-        kind: it.kind,
-      }
-
-      if (it.kind === "text") {
-        baseItem.text = it.rawText
-        baseItem.html = it.html
-      } else if (it.kind === "reasoning") {
-        baseItem.text = it.rawText
-        baseItem.html = it.html
-      } else if (it.kind === "tool") {
-        baseItem.tool = it.tool
-        baseItem.title = it.title
-        baseItem.status = it.status
-        baseItem.command = it.rawInput
-        baseItem.input = it.rawInput
-        baseItem.output = it.rawOutput
-        baseItem.diff = it.rawDiff
-        baseItem.filePath = it.filePath
-        baseItem.additions = it.additions
-        baseItem.deletions = it.deletions
-        if (it.content !== undefined && it.content !== "") {
-          baseItem.content = it.content
-        }
-        if (it.attachments && it.attachments.length) {
-          baseItem.attachments = it.attachments.map(a => ({
-            kind: a.kind,
-            mime: a.mime,
-            filename: a.filename,
-            url: a.url,
-            dataUri: a.dataUri,
-          }))
-        }
-      } else if (it.kind === "file") {
-        baseItem.mime = it.mime
-        baseItem.filename = it.filename
-        baseItem.dataUri = it.dataUri
-        baseItem.url = it.url
-      } else if (it.kind === "annotation") {
-        baseItem.annotations = it.text
-      }
-
-      return baseItem
-    })
-
-    return {
-      role: m.role,
-      providerID: m.providerID,
-      modelID: m.modelID,
-      created: m.created,
-      completed: m.completed,
-      finish: m.finish,
-      error: m.error,
-      items,
-    }
-  })
-
-  const json: JsonExport = {
-    schemaVersion: 1,
-    source: "opencode-export-html",
-    meta: conv.meta,
-    stats: conv.stats,
-    messages,
-  }
-
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, JSON.stringify(json, null, 2), "utf-8")
-
-  return file
-}
-
-/* ------------------------------ JSON/MD path helpers ----------------------------- */
-
-function stripExtension(p: string): string {
-  return p.replace(/\.[^./]+$/, "")
-}
-
-/** Base output path shared by every format: --output is the base (its
- *  extension is stripped so formats never double-extend), otherwise
- *  exports/<title>-<timestamp>. */
-function exportBasePath(opts: ExportOptions, cwd: string, meta: SessionMeta): string {
-  if (opts.output) {
-    return stripExtension(path.resolve(cwd || process.cwd(), opts.output))
-  }
-  const dir = path.join(cwd || process.cwd(), "exports")
-  const base = slugify(meta.title) || `session-${meta.id.slice(-8)}`
-  return path.join(dir, `${base}-${stamp()}`)
-}
-
-function hhmm(ts: number): string {
-  const d = new Date(ts)
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
-}
-
-function escapeMdInline(s: string): string {
-  return s.replace(/`/g, "\\`")
-}
-
-/** Human-readable Markdown archive. Independent from the HTML renderer: raw
- *  (already redacted) text is written as-is, reasoning is a blockquote shown
- *  by default and dropped with --no-include-reasoning. */
-export async function writeMd(conv: Conversation, opts: ExportOptions, cwd: string): Promise<string> {
-  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? true
-
-  const file = exportBasePath(opts, cwd, conv.meta) + ".md"
-  const lines: string[] = []
-  const modelNote = conv.meta.model ? `${conv.meta.model.providerID}/${conv.meta.model.id}` : "opencode"
-
-  lines.push(`# ${escapeMdInline(conv.meta.title)}`)
-  lines.push("")
-  lines.push(`_Session ${conv.meta.id} · model ${modelNote} · generated ${localTime(Date.now())}_`)
-  lines.push("")
-
-  let turnNo = 0
-  for (const m of conv.messages) {
-    turnNo++
-    const role = m.role === "user" ? "user" : "assistant"
-    lines.push(`## ${turnNo} · ${role} · ${hhmm(m.created)}`)
-    lines.push("")
-    for (const it of m.items) {
-      if (it.kind === "reasoning" && !includeReasoning) continue
-      if (it.kind === "text") {
-        lines.push(it.rawText ?? "")
-        lines.push("")
-      } else if (it.kind === "reasoning") {
-        lines.push("> **Reasoning**")
-        for (const line of (it.rawText ?? "").split("\n")) lines.push(`> ${line}`)
-        lines.push("")
-      } else if (it.kind === "tool") {
-        lines.push(`**Tool \`${escapeMdInline(it.tool)}\`** — ${escapeMdInline(it.status)}`)
-        lines.push("")
-        // For write/create tools with content, show the file content with proper language
-        if ((it.tool === "write" || it.tool === "create") && it.content != null && it.content !== "") {
-          const lang = it.filePath ? detectLanguage(it.filePath) : "text"
-          lines.push(`\`\`\`${lang}`)
-          lines.push(escapeMdInline(it.content))
-          lines.push("```")
-          lines.push("")
-          if (it.output != null && it.output !== "") {
-            lines.push("```text")
-            lines.push(escapeMdInline(it.output))
-            lines.push("```")
-            lines.push("")
-          }
-        } else {
-          const shellCmd = toolToShellCommand(it.tool, it.input)
-          const cmdText = shellCmd ?? (it.title ? String(it.title) : it.input.split("\n")[0]?.slice(0, 120) ?? "")
-          lines.push("```bash")
-          lines.push(`$ ${escapeMdInline(cmdText)}`)
-          lines.push("```")
-          lines.push("")
-          if (it.diff) {
-            lines.push("```diff")
-            lines.push(escapeMdInline(it.diff))
-            lines.push("```")
-            lines.push("")
-          } else if (it.output != null && it.output !== "") {
-            lines.push("```text")
-            lines.push(escapeMdInline(it.output))
-            lines.push("```")
-            lines.push("")
-          } else if (it.content != null && it.content !== "") {
-            lines.push("```text")
-            lines.push(escapeMdInline(it.content))
-            lines.push("```")
-            lines.push("")
-          }
-        }
-      } else if (it.kind === "annotation") {
-        lines.push(`*${it.text}*`)
-        lines.push("")
-      }
-    }
-  }
-
-  lines.push("")
-  lines.push("---")
-  lines.push(`_Exported by opencode export_session · ${conv.stats.messages} messages · ${conv.stats.tools} tool calls_`)
-
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, lines.join("\n"), "utf-8")
-  return file
-}
-
 /* ------------------------------ 7. tool ---------------------------------- */
 
-function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta): string {
-  return exportBasePath(opts, cwd, meta) + ".html"
+export function expandHome(value: string, home = os.homedir()): string {
+  if (value === "~") return home
+  if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(home, value.slice(2))
+  return value
+}
+
+function defaultName(meta: SessionMeta): string {
+  const base = slugify(meta.title) || `session-${meta.id.slice(-8)}`
+  return `${base}-${stamp()}.html`
+}
+
+function defaultOutput(cwd: string, meta: SessionMeta): string {
+  return path.join(cwd || process.cwd(), "exports", defaultName(meta))
+}
+
+async function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta): Promise<string> {
+  if (!opts.output) return defaultOutput(cwd, meta)
+
+  const explicitDirectory = /[\\/]$/.test(opts.output)
+  const target = path.resolve(cwd, expandHome(opts.output))
+  const stats = await fs.stat(target).catch(() => undefined)
+
+  if (explicitDirectory) {
+    if (stats && !stats.isDirectory()) throw new Error(`Output path is not a directory: ${target}`)
+    return path.join(target, defaultName(meta))
+  }
+  if (stats?.isDirectory()) return path.join(target, defaultName(meta))
+  if (stats) return target
+  return /\.html?$/i.test(target) ? target : path.join(target, defaultName(meta))
 }
 
 /* ----------------- 7. V2 message normalization ---------------------- */
@@ -1571,15 +1301,10 @@ function toolContent(st: any): { output: string; attachments: FileRender[] } {
 function toolStateToLegacy(name: string, st: any): { tool: string; state: any; attachments: FileRender[] } {
   const status = st?.status
   const { output, attachments } = toolContent(st)
-  // For write/create tools, preserve the file content from input.content
-  let content: string | undefined
-  if ((name === "write" || name === "create") && st.input && typeof st.input.content === "string") {
-    content = st.input.content
-  }
   if (status === "completed") {
     return {
       tool: name,
-      state: { status, input: st.input ?? {}, output, title: st.title, metadata: st.metadata, attachments, content },
+      state: { status, input: st.input ?? {}, output, title: st.title, metadata: st.metadata, attachments },
       attachments,
     }
   }
@@ -1588,18 +1313,18 @@ function toolStateToLegacy(name: string, st: any): { tool: string; state: any; a
     const message = typeof err === "string" ? err : (err?.data?.message ?? err?.message ?? JSON.stringify(err ?? null))
     return {
       tool: name,
-      state: { status, input: st.input ?? {}, error: message, output: output || undefined, attachments, content },
+      state: { status, input: st.input ?? {}, error: message, output: output || undefined, attachments },
       attachments,
     }
   }
-  return { tool: name, state: { status: "pending", input: st?.input ?? {}, attachments, content }, attachments }
+  return { tool: name, state: { status: "pending", input: st?.input ?? {}, attachments }, attachments }
 }
 
 export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; parts: V2Part[] }> {
   const out: Array<{ info: V2Info; parts: V2Part[] }> = []
   for (const m of messages ?? []) {
     if (!m || typeof m !== "object") continue
-    // Already legacy-shaped (e.g. fixtures / tests): pass through.
+    // Already legacy-shaped (e.g. fixtures / tests) — pass through.
     if ("info" in m || "parts" in m) {
       out.push({ info: (m as any).info ?? {}, parts: (m as any).parts ?? [] })
       continue
@@ -1641,7 +1366,7 @@ export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; part
       out.push({ info, parts })
     }
     // Other V2 message kinds (system, compaction, idle, …) carry no
-    // exportable content: skip them.
+    // exportable content — skip them.
   }
   return out
 }
@@ -1708,7 +1433,7 @@ export async function exportCurrentSessionV2(
   opts: ExportOptions,
   signal?: AbortSignal,
   fullHistory?: (sessionID: string) => Promise<any[]>,
-): Promise<{ files: string[]; conversation: Conversation }> {
+): Promise<{ file: string; htmlSize: number; conversation: Conversation }> {
   const check = () => {
     if (signal?.aborted) throw new DOMException("Export aborted", "AbortError")
   }
@@ -1721,47 +1446,24 @@ export async function exportCurrentSessionV2(
   const cwd = ctx.location?.directory || process.cwd()
   const sessionForMeta = { ...(session ?? {}), id: session?.id ?? sessionID, directory: session?.directory ?? cwd }
   check()
-  
-  // Default includeReasoning to true for all formats
-  const formats = opts.format ? opts.format.split(",").map(f => f.trim()) : ["html"]
-  const includeReasoning = opts.includeReasoning ?? true
-  const optsWithReasoning = { ...opts, includeReasoning }
-  
-  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), optsWithReasoning, signal)
+  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), opts, signal)
   check()
-  
-  const files: string[] = []
-  
-  for (const format of formats) {
-    if (format === "html") {
-      const html = await renderDocument(conversation, opts, cwd)
-      check()
-      const file = resolveOutput(opts, cwd, conversation.meta)
-      await fs.mkdir(path.dirname(file), { recursive: true })
-      await fs.writeFile(file, html, "utf-8")
-      files.push(file)
-    } else if (format === "json") {
-      const file = await writeJson(conversation, opts, cwd)
-      check()
-      files.push(file)
-    } else if (format === "md") {
-      const file = await writeMd(conversation, opts, cwd)
-      check()
-      files.push(file)
-    }
-  }
-  
-  return { files, conversation }
+  const html = await renderDocument(conversation, opts, cwd)
+  check()
+  const file = await resolveOutput(opts, cwd, conversation.meta)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, html, "utf-8")
+  return { file, htmlSize: Buffer.byteLength(html), conversation }
 }
 
 const EXPORT_STATUS_FILE = ".export-session.json"
 
 type ExportStatus =
   | { status: "running"; started: number }
-  | { status: "done"; started: number; file?: string; files: string[]; messages?: number; tools?: number }
+  | { status: "done"; started: number; file: string; messages?: number; tools?: number }
   | { status: "error"; started: number; message: string }
 
-export async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
+async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
   try {
     const directory = path.join(cwd, "exports")
     await fs.mkdir(directory, { recursive: true })
@@ -1782,7 +1484,7 @@ export default Plugin.define({
     const directory = ctx.location?.directory ?? ""
     await ctx.tool.transform((editor) => {
       editor.add({
-        name: "export_session",
+        name: "export_html",
         description:
           "Export the current opencode conversation to a single-file, offline-portable HTML report (all CSS/JS/theme inline, local images embedded as data URIs).",
         input: {
@@ -1790,11 +1492,10 @@ export default Plugin.define({
           properties: {
             output: { type: "string", description: "Target .html file path (default: <project>/exports/<title>-<timestamp>.html)" },
             theme: { type: "string", enum: ["auto", "light", "dark"], description: "Initial colour theme of the generated file" },
-            includeReasoning: { type: "boolean", description: "Include collapsed reasoning/thinking blocks (default true)" },
+            includeReasoning: { type: "boolean", description: "Include collapsed reasoning/thinking blocks (default false)" },
             includeFiles: { type: "boolean", description: "Embed local file/image attachments as data URIs (default true)" },
             redact: { type: "boolean", description: "Redact obvious secrets (API keys, tokens, {env:VAR} refs); default true" },
             title: { type: "string", description: "Override the title shown in the report header" },
-            format: { type: "string", description: "Comma-separated export formats: json,md,html (default: html)" },
           },
           additionalProperties: false,
         },
@@ -1807,23 +1508,19 @@ export default Plugin.define({
             includeFiles: args.includeFiles,
             redact: args.redact,
             title: args.title,
-            format: args.format,
           }
-          const { files, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
+          const { file, htmlSize, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
           const s = conversation.stats
-          const totalSize = files.reduce((sum, f) => {
-            try { return sum + statSync(f).size } catch { return sum }
-          }, 0)
-          const rel = files.map(f => f.startsWith(directory) ? f.slice(directory.length) : f).join("\n")
+          const rel = file.startsWith(directory) ? file.slice(directory.length) : file
           const text =
-            `Exported conversation "${conversation.meta.title}" to:\n${files.join("\n")}\n\n` +
-            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors · ${(totalSize / 1024).toFixed(1)} KiB` +
+            `Exported conversation "${conversation.meta.title}" to:\n${file}\n\n` +
+            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors · ${(htmlSize / 1024).toFixed(1)} KiB` +
             (s.reasoning ? ` · ${s.reasoning} reasoning block(s)` : "") +
             (s.redactions > 0 ? ` · ${s.redactions} value(s) redacted` : "") +
-            `\n\nOpen it with \`open "${files[0]}"\``
+            `\n\nOpen it with \`open "${rel}"\``
           return {
             content: text,
-            metadata: { files, size: totalSize, messages: s.messages, tools: s.tools, errors: s.errors, redactions: s.redactions },
+            metadata: { file, size: htmlSize, messages: s.messages, tools: s.tools, errors: s.errors, redactions: s.redactions },
           }
         },
       })
@@ -1840,16 +1537,15 @@ export default Plugin.define({
           try {
             const opts = parseExportArgs(prompt.text)
             await writeExportStatus(cwd, { status: "running", started })
-            const { files, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
+            const { file, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
             await writeExportStatus(cwd, {
               status: "done",
               started,
-              file: files[0],
-              files,
+              file,
               messages: conversation.stats.messages,
               tools: conversation.stats.tools,
             })
-            if (opts.open !== false && files.length > 0) openReport(files[0])
+            if (opts.open !== false) openReport(file)
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
             await writeExportStatus(cwd, { status: "error", started, message })
