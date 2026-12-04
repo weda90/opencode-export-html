@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referensi — peta API plugin TUI</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main class="wrap">
+
+  <p class="eyebrow">Referensi · export-session-tui</p>
+  <h1>Peta API plugin TUI</h1>
+  <p class="lede">Satu halaman untuk dibuka saat menulis atau mengubah plugin TUI: bagian mana yang berjalan di proses mana, API apa yang dipakai, dan bentuk kontrak file status.</p>
+
+  <h2><span class="num">01</span> Dua proses, satu kontrak</h2>
+  <div class="flow" role="img" aria-label="Plugin server menulis file status JSON, plugin TUI membacanya lewat polling">
+    <div class="node"><b>Server</b><code>@opencode/plugin</code>menulis status</div>
+    <div class="arrow">file</div>
+    <div class="node"><b>Disk</b><code>exports/.export-session.json</code>JSON kecil, ditulis atomik</div>
+    <div class="arrow">poll</div>
+    <div class="node"><b>TUI</b><code>@opencode/plugin/tui</code>membaca + toast</div>
+  </div>
+  <p class="caption">Tidak ada import silang antar bagian. Satu-satunya kesepakatan adalah bentuk JSON.</p>
+
+  <h2><span class="num">02</span> Siklus hidup</h2>
+  <table>
+    <thead><tr><th>Fase</th><th>Yang terjadi</th></tr></thead>
+    <tbody>
+      <tr><td>Muat</td><td>TUI meng-import bagian <code>./tui</code> dan memanggil <code>setup(context)</code>.</td></tr>
+      <tr><td>Aktif</td><td>Timer polling berjalan; tiap tick membaca route, sesi, lalu file status.</td></tr>
+      <tr><td>Cleanup</td><td>Nilai balik <code>setup</code> dipanggil saat plugin dinonaktifkan atau reload. Di sini <code>clearInterval</code> menghentikan timer.</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="num">03</span> API yang dipakai</h2>
+  <table>
+    <thead><tr><th>Panggilan</th><th>Hasil</th><th>Catatan</th></tr></thead>
+    <tbody>
+      <tr><td><code>Plugin.define({ id, setup })</code></td><td>Objek yang sama</td><td>Hanya untuk pengecekan tipe; <code>id</code> adalah nama plugin.</td></tr>
+      <tr><td><code>ui.router.current()</code></td><td><code>Route</code></td><td>Union: <code>home</code> · <code>session</code> · <code>plugin</code>. Hanya <code>session</code> punya <code>sessionID</code>.</td></tr>
+      <tr><td><code>data.session.get(id)</code></td><td><code>SessionInfo | undefined</code></td><td>Gunakan optional chaining.</td></tr>
+      <tr><td><code>session.location.directory</code></td><td><code>AbsolutePath</code></td><td>Folder kerja sesi (bisa worktree).</td></tr>
+      <tr><td><code>data.session.root(id)</code></td><td><code>string</code></td><td>Fallback bila data sesi belum termuat.</td></tr>
+      <tr><td><code>ui.toast.show(opts)</code></td><td><code>void</code></td><td><code>{ title, message, variant, duration }</code>; varian: info · success · warning · error.</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="num">04</span> Skema file status</h2>
+  <table>
+    <thead><tr><th>Status</th><th>Field wajib</th><th>Toast</th></tr></thead>
+    <tbody>
+      <tr><td><code>running</code></td><td><code>started</code></td><td>info · “Exporting session...”</td></tr>
+      <tr><td><code>done</code></td><td><code>started</code>, <code>file</code></td><td>success · path file, atau daftar <code>files</code></td></tr>
+      <tr><td><code>error</code></td><td><code>started</code>, <code>message</code></td><td>error · pesan kegagalan</td></tr>
+    </tbody>
+  </table>
+  <p class="caption">Kunci dedupe: <code>${started}:${status}</code>. Satu ekspor = satu <code>started</code>.</p>
+
+  <h2><span class="num">05</span> Urutan baca satu tick</h2>
+  <ol class="steps">
+    <li>Ambil route aktif. Bukan sesi? Berhenti, jangan sentuh <code>lastKey</code>.</li>
+    <li>Hitung path: <code>directory/exports/.export-session.json</code>.</li>
+    <li>Baca + parse. Gagal? Anggap belum ada status.</li>
+    <li>Bandingkan <code>statusKey</code> dengan <code>lastKey</code>. Sama? Berhenti.</li>
+    <li>Tampilkan toast sesuai status, lalu simpan kunci baru.</li>
+  </ol>
+
+  <h2><span class="num">06</span> Glosarium</h2>
+  <table>
+    <tbody>
+      <tr><td><strong>Plugin</strong></td><td>Paket yang menambah perilaku OpenCode; punya bagian server, TUI, GUI, atau kombinasinya.</td></tr>
+      <tr><td><strong>Bagian TUI</strong></td><td>Export <code>./tui</code> dari paket. Berjalan di terminal UI, bukan di server.</td></tr>
+      <tr><td><strong>Context</strong></td><td>Objek dari <code>setup</code>: pintu ke router, data, toast, storage, keymap.</td></tr>
+      <tr><td><strong>Route</strong></td><td>Layar aktif: home, sesi, atau halaman plugin.</td></tr>
+      <tr><td><strong>Cleanup</strong></td><td>Fungsi yang dikembalikan <code>setup</code> untuk melepas timer, listener, atau resource.</td></tr>
+      <tr><td><strong>Polling</strong></td><td>Membaca ulang sumber secara berkala (di sini tiap 100 ms), bukan menunggu event.</td></tr>
+      <tr><td><strong>Dedupe key</strong></td><td>Penanda agar kejadian yang sama tidak dilaporkan dua kali.</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="num">07</span> Sebelum mengubah file</h2>
+  <ul>
+    <li>Timer berhenti? Pastikan cleanup tetap dikembalikan dari <code>setup</code>.</li>
+    <li>Path ikut sesi? Jangan ubah <code>statusFile</code> menjadi nilai statis.</li>
+    <li>Ada status baru? Perbarui <em>penulis</em> (<code>writeExportStatus</code>) dan <em>pembaca</em> (<code>ExportStatus</code> di TUI) bersamaan.</li>
+    <li>Toast tidak boleh menghalangi ekspor: semua kegagalan baca ditelan, bukan dilempar.</li>
+    <li>Jalankan <code>bun test plugin-tests/export-tui.test.ts</code> setelah perubahan.</li>
+  </ul>
+
+  <div class="footer">
+    <p>Sumber: <a href="https://opencode.ai/docs/build/plugins/cli/">OpenCode — Building TUI plugins</a> dan <code>node_modules/@opencode/plugin/dist/tui/context.d.ts</code> (versi 2.0.32).</p>
+    <div class="next">
+      <a href="../lessons/0001-membaca-plugin-tui.html">Lesson 01 — Jembatan dua proses</a>
+    </div>
+  </div>
+
+</main>
+</body>
+</html>

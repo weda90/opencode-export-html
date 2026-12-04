@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0001 — Jembatan dua proses</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<main class="wrap">
+
+  <p class="eyebrow">Lesson 01 · export-session-tui</p>
+  <h1>Jembatan dua proses</h1>
+  <p class="lede">Delapan belas baris yang membuat ekspor di server terlihat di terminal. Setelah ini kamu bisa menunjuk tiap baris dan menjawab: kapan jalan, data dari mana, dan apa yang rusak kalau dihapus.</p>
+  <div class="meta">
+    <span><strong>Target</strong> merawat plugin TUI</span>
+    <span><strong>Waktu</strong> ±12 menit</span>
+    <span><strong>Prasyarat</strong> bisa membaca TypeScript</span>
+  </div>
+
+  <p>Kamu mengetik <code>/export-session</code>. Beberapa detik kemudian sebuah file HTML muncul di <code>exports/</code>, dan toast di terminal bilang <em>Export complete</em>. Yang menulis file itu plugin server. Yang menampilkan toast itu plugin TUI. Keduanya proses yang berbeda dan tidak saling memanggil.</p>
+
+  <p>Kalau keduanya tidak saling memanggil, bagaimana kabar ekspor sampai ke toast? Lewat satu file kecil di disk. File <code>plugins/export-session-tui.ts</code> adalah sisi pembacanya.</p>
+
+  <h2><span class="num">01</span> Model mental: satu file, tiga peran</h2>
+
+  <div class="flow" role="img" aria-label="Plugin server menulis file status, plugin TUI membacanya tiap 100 milidetik lalu menampilkan toast">
+    <div class="node"><b>Plugin server</b>Menjalankan ekspor.<code>writeExportStatus()</code></div>
+    <div class="arrow">tulis</div>
+    <div class="node"><b>File status</b>Satu-satunya kontrak.<code>exports/.export-session.json</code></div>
+    <div class="arrow">baca</div>
+    <div class="node"><b>Plugin TUI</b>Polling tiap 100 ms.<code>watchExportStatus()</code></div>
+  </div>
+  <p class="caption">Server tidak tahu ada toast. TUI tidak tahu cara mengekspor. Keduanya hanya sepakat pada bentuk JSON di tengah.</p>
+
+  <p>Ini bukan pilihan gaya. TUI bisa tersambung ke server di mesin lain, jadi keduanya tidak bisa berbagi objek di memori. File adalah perantara yang tetap bekerja untuk server lokal maupun remote.</p>
+
+  <h2><span class="num">02</span> Tiga lapis di dalam file</h2>
+
+<pre><code>import { Plugin } from "@opencode/plugin/tui"
+import * as path from "node:path"
+import { EXPORT_STATUS_FILE, readExportStatus, statusKey, watchExportStatus } from "./export-session-tui-run"
+
+export default Plugin.define({
+  id: "export-session.tui",
+  async setup(context) {
+    const statusFile = () =&gt; {
+      const route = context.ui.router.current()
+      if (route.type !== "session") return undefined
+      const session = context.data.session.get(route.sessionID)
+      const directory = session?.location?.directory ?? context.data.session.root(route.sessionID)
+      return path.join(directory, "exports", EXPORT_STATUS_FILE)
+    }
+    const current = statusFile()
+    const status = current ? await readExportStatus(current) : undefined
+    return watchExportStatus(context, statusFile, status ? statusKey(status) : "")
+  },
+})</code></pre>
+
+  <h3>Lapis 1 — <code>Plugin.define</code> hanya membungkus</h3>
+  <p>Fungsi ini mengembalikan objek yang kamu berikan, tanpa mengubahnya. Gunanya typesetting: <code>id</code> dan <code>setup</code> dicek saat compile. <code>id</code> juga nama plugin di konfigurasi, jadi jangan diganti tanpa alasan.</p>
+
+  <h3>Lapis 2 — <code>setup(context)</code> adalah titik masuk</h3>
+  <p><code>setup</code> berjalan sekali saat plugin diaktifkan, dan sekali lagi setiap reload. <code>context</code> adalah satu-satunya pintu ke TUI: router, data sesi, toast. Nilai baliknya adalah <strong>cleanup</strong> — fungsi yang dipanggil saat plugin dinonaktifkan. Di file ini cleanup itu berasal dari <code>watchExportStatus</code>, yang menghentikan timer.</p>
+
+  <h3>Lapis 3 — <code>statusFile</code> sengaja berupa fungsi</h3>
+  <p>Kalau kamu menggantinya menjadi string, path dihitung sekali saat plugin dimuat. Pindah sesi, dan toast akan terus memantau folder sesi lama. Karena berupa fungsi, ia dipanggil ulang pada tiap poll dan membaca <code>ui.router.current()</code> saat itu juga.</p>
+
+  <p>Perhatikan juga fallback-nya: pakai <code>session.location.directory</code> kalau ada, kalau tidak pakai <code>session.root()</code>. Sesi bisa hidup di worktree berbeda, dan file status selalu ditulis di folder kerja sesi itu.</p>
+
+  <h2><span class="num">03</span> Satu ekspor, lima kejadian</h2>
+  <ol class="steps">
+    <li>Kamu menekan <code>/export-session</code>. Plugin server menulis <code>{"status":"running"}</code> ke file status.</li>
+    <li>Polling TUI berikutnya membaca file itu, melihat kunci baru, dan menampilkan toast <em>Exporting session...</em>.</li>
+    <li>Ekspor selesai. Server menulis <code>{"status":"done","file":"…"}</code> dengan cara atomik: tulis ke <code>.tmp</code>, lalu <code>rename</code>.</li>
+    <li>Polling membaca status baru, kuncinya berubah, toast sukses muncul berisi path file.</li>
+    <li>Kalau ekspor gagal, server menulis <code>{"status":"error","message":"…"}</code> dan toast error muncul.</li>
+  </ol>
+
+  <p>Penulisan atomik itu penting: TUI bisa membaca tepat saat file sedang ditulis. Tanpa <code>rename</code>, ia bisa membaca JSON setengah jadi, gagal parse, dan melewatkan satu status.</p>
+
+  <h2><span class="num">04</span> Dua detail yang mencegah kebisingan</h2>
+
+  <p><strong>Kunci dedupe.</strong> Polling berjalan tiap 100 ms. Tanpa penanda, satu status akan menjadi sepuluh toast per detik. <code>statusKey</code> menggabungkan waktu mulai dan nama status:</p>
+
+<pre><code>export function statusKey(status: ExportStatus): string {
+  return `${status.started}:${status.status}`
+}</code></pre>
+
+  <p>Karena <code>started</code> berbeda untuk tiap ekspor, ekspor baru tetap memicu toast baru, sementara status yang sama tidak diulang.</p>
+
+  <p><strong>Kunci awal.</strong> Sebelum polling dimulai, <code>setup</code> membaca file sekali dan memakai kunci itu sebagai <code>lastKey</code>. Akibatnya status lama yang sudah ada sebelum plugin dimuat tidak diputar ulang sebagai toast. Kamu tidak akan melihat notifikasi ekspor kemarin setiap kali membuka OpenCode.</p>
+
+  <div class="note">
+    <span class="label">Detail yang mudah terlewat</span>
+    <p><code>watchExportStatus</code> punya guard <code>busy</code>. Kalau satu pembacaan file lambat, tick berikutnya dilewati, bukan ditumpuk. Ini yang membuat polling aman di disk yang sibuk.</p>
+  </div>
+
+  <h2><span class="num">05</span> Uji ingatan</h2>
+  <p>Jawab dari ingatan, tanpa menggulir ke atas. Salah itu bagian dari proses — kamu boleh mencoba opsi lain.</p>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-q">Kapan <code>setup</code> dijalankan?</p>
+    <div class="quiz-options">
+      <button class="quiz-option" data-correct="true" data-explain="Benar. setup adalah titik masuk plugin: sekali saat diaktifkan, dan sekali lagi tiap reload.">Sekali, saat plugin diaktifkan</button>
+      <button class="quiz-option" data-correct="false">Setiap kali sesi berganti</button>
+      <button class="quiz-option" data-correct="false">Setiap seratus milidetik</button>
+      <button class="quiz-option" data-correct="false">Setiap kali toast tampil</button>
+    </div>
+    <p class="quiz-feedback" hidden></p>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-q">Mengapa <code>statusFile</code> ditulis sebagai fungsi?</p>
+    <div class="quiz-options">
+      <button class="quiz-option" data-correct="false">Agar file dibaca tanpa menunggu</button>
+      <button class="quiz-option" data-correct="false">Agar timer berhenti sendiri</button>
+      <button class="quiz-option" data-correct="true" data-explain="Benar. Fungsi dipanggil ulang tiap poll, jadi path mengikuti sesi yang sedang dibuka.">Agar path mengikuti sesi aktif</button>
+      <button class="quiz-option" data-correct="false">Agar path dapat diubah pengguna</button>
+    </div>
+    <p class="quiz-feedback" hidden></p>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-q">Apa yang dicegah oleh <code>statusKey</code>?</p>
+    <div class="quiz-options">
+      <button class="quiz-option" data-correct="true" data-explain="Benar. Kunci started:status membuat status yang sudah dilaporkan tidak memicu toast lagi.">Toast yang sama muncul berulang</button>
+      <button class="quiz-option" data-correct="false">File status ditulis dua kali</button>
+      <button class="quiz-option" data-correct="false">Timer berjalan tanpa henti</button>
+      <button class="quiz-option" data-correct="false">Sesi berpindah tanpa izin</button>
+    </div>
+    <p class="quiz-feedback" hidden></p>
+  </div>
+
+  <div class="quiz" data-quiz>
+    <p class="quiz-q"><code>setup</code> mengembalikan hasil <code>watchExportStatus</code>. Apa efeknya?</p>
+    <div class="quiz-options">
+      <button class="quiz-option" data-correct="false">File status dihapus otomatis</button>
+      <button class="quiz-option" data-correct="false">Toast hanya muncul sekali</button>
+      <button class="quiz-option" data-correct="true" data-explain="Benar. Cleanup dipanggil saat plugin dinonaktifkan atau reload; di situ clearInterval menghentikan polling.">Timer berhenti saat plugin mati</button>
+      <button class="quiz-option" data-correct="false">Timer pindah ke proses server</button>
+    </div>
+    <p class="quiz-feedback" hidden></p>
+  </div>
+
+  <h2><span class="num">06</span> Latihan 3 menit</h2>
+  <p>Lihat kontraknya langsung. Ekspor terakhir di repo ini meninggalkan file status seperti ini:</p>
+
+<pre><code>$ cat exports/.export-session.json
+{"status":"done","started":1796397279029,"file":"/Users/weda90/Code/opencode_project/opencode-export-html/exports/remove-export-html-plugin-from-opencode-20261204-221439.html","messages":30,"tools":27}</code></pre>
+
+  <p>Bandingkan dengan toast yang kamu lihat: <code>status</code> menentukan varian, <code>file</code> menentukan pesan, <code>started</code> menentukan kunci. Lalu jalankan test yang mengunci perilaku ini:</p>
+
+<pre><code>$ bun test plugin-tests/export-tui.test.ts
+bun test v1.4.5 (a7733435)
+
+ 3 pass
+ 0 fail
+ 11 expect() calls
+Ran 3 tests across 1 file. [123.00ms]</code></pre>
+
+  <p><strong>Tantangan maintenance.</strong> TUI punya cabang pesan <code>"N files exported: …"</code> yang membaca <code>status.files</code>. Cari siapa yang menulis field itu.</p>
+
+  <details class="reveal">
+    <summary>Lihat jawaban</summary>
+    <p>Tidak ada. <code>writeExportStatus</code> di <code>plugins/export-session.ts</code> hanya menulis <code>file</code>, <code>messages</code>, dan <code>tools</code>. Tipe <code>ExportStatus</code> di sisi TUI punya <code>files?</code>, tipe di sisi server tidak. Jadi cabang multi-file itu belum pernah aktif. Kalau kamu ingin toast multi-file, ubah penulisnya lebih dulu — pembaca sudah siap.</p>
+  </details>
+
+  <p>Itu bentuk pekerjaan merawat plugin: bukan menghafal baris, tapi tahu di mana kontrak ditulis dan di mana ia dibaca.</p>
+
+  <h2><span class="num">07</span> Sumber</h2>
+  <ul>
+    <li><a href="https://opencode.ai/docs/build/plugins/cli/">OpenCode — Building TUI plugins</a>: dokumentasi resmi untuk <code>setup</code>, <code>context.ui</code>, toast, dan cleanup.</li>
+    <li><code>node_modules/@opencode/plugin/dist/tui/context.d.ts</code>: kontrak tipe versi yang dipakai repo ini (<code>2.0.32</code>). Saat ragu soal API, file ini yang menang.</li>
+    <li><a href="../reference/tui-plugin-basics.html">Referensi: peta API plugin TUI</a> — ringkasan satu halaman untuk dibuka saat menulis kode.</li>
+  </ul>
+
+  <div class="footer">
+    <p><strong>Tanyakan apa saja.</strong> Aku gurumu di workspace ini: minta contoh, minta bedah baris tertentu, atau minta soal latihan tambahan. Tidak ada pertanyaan yang terlalu kecil.</p>
+    <div class="next">
+      <a href="./0001-membaca-plugin-tui.html">Lesson ini</a>
+      <a href="../reference/tui-plugin-basics.html">Referensi API</a>
+      <a href="https://opencode.ai/docs/build/plugins/cli/">Dokumentasi resmi</a>
+    </div>
+  </div>
+
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
