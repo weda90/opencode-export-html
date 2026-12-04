@@ -59,8 +59,8 @@ function renderDocument(
 |------|------|-------------|--------|--------|
 | 1 | Analyze template structure & data mappings (research) | `docs/research/T01-template-analysis.md` | **done** | T01 |
 | 2 | Add `--format` arg + JSON writer + raw text + status `files[]` | JSON/MD/HTML from one pass | done | T08 |
-| 3 | MD writer + README + multi-file toast | Human-readable archive + docs | todo | T09 |
-| 4 | Full HTML port to template.html (CSS/JS/DOM) | Rail, client diff, scrollspy, shortcuts | todo | T10 |
+| 3 | MD writer + README + multi-file toast | Human-readable archive + docs | done | T09 |
+| 4 | Full HTML port to template.html (CSS/JS/DOM) | Rail, client diff, scrollspy, shortcuts | doing | T10 |
 
 ## Status Table
 
@@ -68,7 +68,7 @@ function renderDocument(
 |------|--------|-------|
 | T01 Template analysis | **done** | Research saved to `docs/research/T01-template-analysis.md` |
 | T08 Format JSON/MD | done | `--format`, raw text, schema, default reasoning ON for JSON/MD |
-| T09 MD writer | todo | Turn headers, fences, README, toast |
-| T10 Full HTML template port | todo | Replace shell with template DOM, client diff, filters, shortcuts |
+| T09 MD writer | done | Turn headers, fences, README, toast |
+| T10 Full HTML template port | doing | Replace shell with template DOM, client diff, filters, shortcuts |
 
 **Removed (merged into T10):** T02–T07, T11 (legacy tickets from first attempt that bolted rail onto old shell).
