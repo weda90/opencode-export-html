@@ -4,14 +4,14 @@
 
 **Blocked by:** 03-source-files-internal
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `README.md`:
+- [x] `README.md`:
   - Title: `opencode-export-session`
   - Install path: `~/.config/opencode/plugins/export-session/`
   - Plugin registration: `"plugins": ["./plugins/export-session"]`
   - All code blocks: `export-session.ts`, `export-session-tui.ts`, `export-session-tui-run.ts`
   - Usage examples unchanged (tool `export_session`, command `/export-session`)
-- [ ] `command/export-html.md`: **DELETE** (deprecated shim, no longer needed)
-- [ ] Verify install instructions work with new paths
-- [ ] No broken links in README
+- [x] `command/export-html.md`: **DELETE** (deprecated shim, no longer needed)
+- [x] Verify install instructions work with new paths
+- [x] No broken links in README
