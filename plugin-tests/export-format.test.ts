@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { Conversation } from "../plugins/export-html.ts"
-import { parseExportArgs, loadConversation } from "../plugins/export-html.ts"
+import type { Conversation } from "../plugins/export-session.ts"
+import { parseExportArgs, loadConversation } from "../plugins/export-session.ts"
 
 type Item = Conversation["messages"][number]["items"][number]
 type ItemOfKind<K extends Item["kind"]> = Extract<Item, { kind: K }>
@@ -49,8 +49,10 @@ describe("parseExportArgs", () => {
     expect(parseExportArgs("--title=MySession")).toEqual({ title: "MySession" })
   })
 
-  test("rejects unknown option", () => {
-    expect(() => parseExportArgs("--format json")).toThrow("Unknown option: --format")
+  test("parses --format with multiple values", () => {
+    expect(parseExportArgs("--format json")).toEqual({ format: "json" })
+    expect(parseExportArgs("--format html,md")).toEqual({ format: "html,md" })
+    expect(parseExportArgs("--format=export-html")).toEqual({ format: "html" })
   })
 })
 

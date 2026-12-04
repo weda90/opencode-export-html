@@ -27,12 +27,12 @@ describe("lesson-from-session: format detection", () => {
 
   it("detects legacy HTML (details.toolcard)", () => {
     const raw = readFileSync(join(FIXTURES, "legacy-html.html"), "utf8");
-    expect(detectFormat(raw, "legacy-html.html")).toBe("export-html");
+    expect(detectFormat(raw, "legacy-html.html")).toBe("html");
   });
 
   it("detects current HTML (article.turn + section.tool + pre.diffsrc)", () => {
     const raw = readFileSync(join(FIXTURES, "current-html.html"), "utf8");
-    expect(detectFormat(raw, "current-html.html")).toBe("export-html");
+    expect(detectFormat(raw, "current-html.html")).toBe("html");
   });
 });
 

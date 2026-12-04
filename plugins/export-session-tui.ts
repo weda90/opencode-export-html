@@ -1,9 +1,9 @@
 import { Plugin } from "@opencode/plugin/tui"
 import * as path from "node:path"
-import { EXPORT_STATUS_FILE, readExportStatus, statusKey, watchExportStatus } from "./export-html-tui-run"
+import { EXPORT_STATUS_FILE, readExportStatus, statusKey, watchExportStatus } from "./export-session-tui-run"
 
 export default Plugin.define({
-  id: "export-html.tui",
+  id: "export-session.tui",
   async setup(context) {
     const statusFile = () => {
       const route = context.ui.router.current()

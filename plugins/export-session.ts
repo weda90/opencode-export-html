@@ -5,8 +5,8 @@ import { promises as fs } from "node:fs"
 import { openReport } from "./open-report"
 
 /* ============================================================================
- * export_html — export the current opencode conversation to a single, portable,
- * offline-friendly HTML file (all CSS/JS/theme inline, local images embedded).
+ * export_session — export the current opencode conversation to a single, portable,
+ * offline-friendly HTML/Markdown/JSON file (all CSS/JS/theme inline, local images embedded).
  *
  * Sections:
  *   1. types
@@ -15,8 +15,9 @@ import { openReport } from "./open-report"
  *   4. markdown -> sanitized HTML -> highlight pass
  *   5. session loading + normalization
  *   6. renderer + HTML template (CSS/JS inline)
- *   7. tool registration
- *   8. plugin export
+ *   7. V2 message normalization
+ *   8. tool registration
+ *   9. plugin export
  * ==========================================================================*/
 
 /* ------------------------------- 1. types ------------------------------- */
@@ -29,6 +30,7 @@ export type ExportOptions = {
   redact?: boolean
   title?: string
   open?: boolean
+  format?: string
 }
 
 type SessionMeta = {
@@ -192,6 +194,19 @@ export function parseExportArgs(text: string): ExportOptions {
       case "--title":
         opts.title = readValue()
         break
+      case "--format": {
+        const value = readValue()
+        const formats = value.split(",").map((f) => f.trim().toLowerCase())
+        const canonical: string[] = []
+        for (const f of formats) {
+          if (f === "export-html" || f === "html") canonical.push("html")
+          else if (f === "md" || f === "markdown") canonical.push("md")
+          else if (f === "json") canonical.push("json")
+          else throw new Error(`Unknown format: ${f}`)
+        }
+        opts.format = canonical.join(",")
+        break
+      }
       default:
         throw new Error(`Unknown option: ${name}`)
     }
@@ -415,7 +430,7 @@ function rawText(value: unknown): string {
 
 const EXPORT_PROMPT_MARKERS = ["offline-portable HTML report", "`export_html`"]
 
-/** True when a user text part is our own /export-html slash-command prompt. */
+/** True when a user text part is our own /export-session slash-command prompt. */
 export function isExportHtmlPrompt(text: string, role?: string): boolean {
   if (role === "assistant") return false
   return EXPORT_PROMPT_MARKERS.every((m) => text.includes(m))
@@ -455,14 +470,14 @@ export async function loadConversation(
     const parts = m.parts ?? []
     const items: ItemRender[] = []
 
-    const isExportTurn = parts.some((p) => p && p.type === "tool" && p.tool === "export_html")
+    const isExportTurn = parts.some((p) => p && p.type === "tool" && EXPORT_TOOL_NAMES.includes(p.tool))
 
     for (const part of parts) {
       const t = part?.type
       if (t === "step-start") continue
 
       if (t === "tool") {
-        if (part.tool === "export_html") continue
+        if (EXPORT_TOOL_NAMES.includes(part.tool)) continue
         const st = part.state ?? {}
         const status = st.status || "pending"
         const inputRaw = st.input
@@ -757,7 +772,7 @@ footer.chat-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid 
 /* highlight.js dark theme (github-dark-ish), used for code blocks + tool output */
 .hljs { color: var(--code-fg); }
 .hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_ { color:#ff7b72; }
-.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,.hljs-title.function_ { color:#d2a8ff; }
+.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,hljs-title.function_ { color:#d2a8ff; }
 .hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-variable,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id { color:#79c0ff; }
 .hljs-string,.hljs-regexp,.hljs-addition { color:#a5d6ff; }
 .hljs-built_in,.hljs-symbol,.hljs-bullet { color:#ffa657; }
@@ -845,7 +860,7 @@ const JS = `
   if (forced === "light" || forced === "dark") applyTheme(forced);
   try {
     if (!forced) {
-      var t = localStorage.getItem("export-html:theme");
+      var t = localStorage.getItem("export-session:theme");
       applyTheme(t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
     }
   } catch (_) {}
@@ -855,7 +870,7 @@ const JS = `
       var cur = document.documentElement.getAttribute("data-theme");
       var next = cur === "dark" ? "light" : "dark";
       applyTheme(next);
-      try { localStorage.setItem("export-html:theme", next); } catch (_) {}
+      try { localStorage.setItem("export-session:theme", next); } catch (_) {}
       document.documentElement.removeAttribute("data-theme-initial");
     });
   }
@@ -1209,7 +1224,7 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
   const body = await renderConversation(conv, opts, cwd)
   const modelNote = meta.model ? `${meta.model.providerID}/${meta.model.id}` : "opencode"
   const footer =
-    `Generated ${localTime(Date.now())} by opencode export_html · ${conv.stats.messages} messages · ` +
+    `Generated ${localTime(Date.now())} by opencode export_session · ${conv.stats.messages} messages · ` +
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : ""
   return `<!doctype html>
@@ -1217,7 +1232,7 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="opencode-export-html">
+<meta name="generator" content="opencode-export-session">
 <title>${escapeHtml(title)}</title>
 <style>${CSS}</style>
 </head>
@@ -1266,7 +1281,7 @@ async function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta
   return /\.html?$/i.test(target) ? target : path.join(target, defaultName(meta))
 }
 
-/* ----------------- 7. V2 message normalization ---------------------- */
+/* ----------------- 8. V2 message normalization ---------------------- */
 /* V2 ctx.session.context() returns SessionMessageInfo[] (typed message
  * variants), while loadConversation() consumes the { info, parts } shape.
  * This adapter bridges the two without touching the renderer. */
@@ -1463,7 +1478,7 @@ type ExportStatus =
   | { status: "done"; started: number; file: string; messages?: number; tools?: number }
   | { status: "error"; started: number; message: string }
 
-async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
+export async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
   try {
     const directory = path.join(cwd, "exports")
     await fs.mkdir(directory, { recursive: true })
@@ -1476,15 +1491,17 @@ async function writeExportStatus(cwd: string, status: ExportStatus): Promise<voi
   }
 }
 
-/* -------------------------- 8. plugin export ------------------------------ */
+/* -------------------------- 9. plugin export ------------------------------ */
+
+export const EXPORT_TOOL_NAMES = ["export_session", "export_html"]
 
 export default Plugin.define({
-  id: "export-html",
+  id: "export-session",
   async setup(ctx) {
     const directory = ctx.location?.directory ?? ""
     await ctx.tool.transform((editor) => {
       editor.add({
-        name: "export_html",
+        name: "export_session",
         description:
           "Export the current opencode conversation to a single-file, offline-portable HTML report (all CSS/JS/theme inline, local images embedded as data URIs).",
         input: {

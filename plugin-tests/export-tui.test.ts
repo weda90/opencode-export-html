@@ -8,7 +8,7 @@ import {
   EXPORT_STATUS_FILE,
   statusKey,
   watchExportStatus,
-} from "../plugins/export-html-tui-run.ts"
+} from "../plugins/export-session-tui-run.ts"
 
 type Toast = { title?: string; message: string; variant?: string }
 

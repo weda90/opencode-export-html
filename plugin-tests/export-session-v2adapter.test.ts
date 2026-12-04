@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { loadConversation, normalizeV2Messages } from "../plugins/export-html.ts"
+import { loadConversation, normalizeV2Messages } from "../plugins/export-session.ts"
 
 const session = {
   id: "ses_v2test",

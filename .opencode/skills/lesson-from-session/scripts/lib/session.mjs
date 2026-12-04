@@ -488,14 +488,14 @@ export function detectFormat(input, filePath = '') {
       return 'json';
     } catch { /* not JSON, keep looking */ }
   }
-  // export-html: check full input for both legacy and current DOM markers
+  // html: check full input for both legacy and current DOM markers
   // Legacy: <details class="toolcard">
   // Current: <article class="turn">, <section class="tool">, <pre class="diffsrc">
   if (input.includes('<details class="toolcard"') ||
       input.includes('<article class="turn"') ||
       input.includes('<section class="tool"') ||
       input.includes('<pre class="diffsrc"')) {
-    return 'export-html';
+    return 'html';
   }
   if (/^#{1,3}\s+\d+\s*·\s*(user|assistant|human|ai|system|tool)\s*·/m.test(input)) return 'export-md';
   if (/^#{1,3}\s+(user|you|assistant|human|system|tool)\b/im.test(input)) return 'markdown';
@@ -504,7 +504,7 @@ export function detectFormat(input, filePath = '') {
 
 export function parseSession(input, filePath = '') {
   const format = detectFormat(input, filePath);
-  const turns = format === 'export-html' ? parseExportHtml(input)
+  const turns = format === 'html' ? parseExportHtml(input)
     : format === 'json' ? parseJson(input)
       : format === 'export-json' ? parseExportJson(input)
         : format === 'export-md' ? parseExportMd(input)

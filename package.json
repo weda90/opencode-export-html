@@ -1,11 +1,11 @@
 {
-  "name": "opencode-export-html",
-  "version": "2.5.1",
-  "description": "OpenCode plugin to export a conversation to a single-file, offline-portable HTML report",
+  "name": "opencode-export-session",
+  "version": "2.6.0",
+  "description": "OpenCode plugin to export a conversation to a single-file, offline-portable HTML/JSON/Markdown report",
   "type": "module",
   "exports": {
-    ".": "./plugins/export-html.ts",
-    "./tui": "./plugins/export-html-tui.ts"
+    ".": "./plugins/export-session.ts",
+    "./tui": "./plugins/export-session-tui.ts"
   },
   "scripts": {
     "test": "bun test",

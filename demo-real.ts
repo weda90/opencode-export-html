@@ -1,4 +1,4 @@
-import { exportCurrentSessionV2, writeExportStatus } from "./plugins/export-html.ts"
+import { exportCurrentSessionV2, writeExportStatus } from "./plugins/export-session.ts"
 import * as path from "node:path"
 import { writeFile, mkdir } from "node:fs/promises"
 
@@ -41,13 +41,13 @@ const ctx: any = {
 }
 
 const opts = { format: "json,md,html", redact: false, includeReasoning: true }
-const { files, conversation } = await exportCurrentSessionV2(ctx, session.id, opts)
+const { file, conversation } = await exportCurrentSessionV2(ctx, session.id, opts)
 
 await writeExportStatus(outDir, {
   status: "done",
   started: Date.now(),
-  file: files[0],
-  files,
+  file,
+  files: [file],
   messages: conversation.stats.messages,
   tools: conversation.stats.tools,
 })

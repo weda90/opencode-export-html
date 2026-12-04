@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import mod from "../plugins/export-html.ts"
+import mod from "../plugins/export-session.ts"
 
-describe("export-html plugin V2 shape", () => {
+describe("export-session plugin V2 shape", () => {
   test("default export has id and setup", () => {
-    expect((mod as any)?.id).toBe("export-html")
+    expect((mod as any)?.id).toBe("export-session")
     expect(typeof (mod as any)?.setup).toBe("function")
   })
 
@@ -31,12 +31,12 @@ describe("export-html plugin V2 shape", () => {
       },
     }
     await (mod as any).setup(ctx)
-    const tool = added.find((t) => t.name === "export_html")
+    const tool = added.find((t) => t.name === "export_session")
     expect(tool).toBeDefined()
     expect(tool.description).toContain("HTML")
     expect(tool.input?.type).toBe("object")
-    // Legacy export_session tool should NOT be registered
-    const legacy = added.find((t) => t.name === "export_session")
+    // Old export_html tool should NOT be registered
+    const legacy = added.find((t) => t.name === "export_html")
     expect(legacy).toBeUndefined()
   })
 })
