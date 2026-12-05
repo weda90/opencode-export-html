@@ -2,7 +2,7 @@
 id: T13
 title: Implement JSON export format
 epic: html-redesign
-status: ready-for-agent
+status: doing
 depends: []
 branch: feat/T13-implement-json-export
 ---
@@ -46,4 +46,11 @@ branch: feat/T13-implement-json-export
 
 **Refs:** v2.5.1 (`ddde60b`) JSON writer from T08, README format table
 
-**Run log:** (to fill on completion)
+**Run log:**
+- `bun run typecheck` → clean after format-aware output resolver (initial TS2739 reproduced).
+- `bun test plugin-tests/export-json.test.ts` → 12 pass, 0 fail.
+- `bun test` → 140 pass, 0 fail across 10 files.
+- Demo `--format json` → `exports/Test-20261205-073051.json`, 1543 bytes; `meta/messages/stats/files` shown.
+- `--format html,json`, bare `--output base`, explicit `.html`, multi-file `files[]`, `includeFiles=false`, `redact:"none"` covered.
+- Tutorial `docs/tutorials/T13-implement-json-export.md` → `VERDICT PASS` (4 commands, 86 output lines).
+- Session `docs/sessions/T13-implement-json-export-session.html` exported (1561.4 KiB).
