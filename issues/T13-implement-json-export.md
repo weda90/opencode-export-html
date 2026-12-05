@@ -32,15 +32,15 @@ branch: feat/T13-implement-json-export
 ```
 
 **Acceptance:**
-- [ ] `--format json` produces valid JSON file at expected path
-- [ ] Schema includes all fields above (meta, messages[], stats, files[])
-- [ ] `items[kind="reasoning"]` present by default; `--no-include-reasoning` omits them
-- [ ] `items[kind="tool"]` includes `input`, `output`, `diff`, `attachments`, `status`, `duration`
-- [ ] `files[]` aggregates unique paths from edit/write tools with additions/deletions
-- [ ] `opts.redact` applied to tool inputs/outputs/diffs when not `"none"`
-- [ ] Multiple formats: `--format html,json` writes both files
-- [ ] Typecheck clean, no new dependencies
-- [ ] Back-compat: legacy `export-html` format alias still maps to html
+- [x] `--format json` produces valid JSON file at expected path
+- [x] Schema includes all fields above (meta, messages[], stats, files[])
+- [x] `items[kind="reasoning"]` present by default; `--no-include-reasoning` omits them
+- [x] `items[kind="tool"]` includes `input`, `output`, `diff`, `attachments`, `status`, `duration`
+- [x] `files[]` aggregates unique paths from edit/write tools with additions/deletions
+- [x] `opts.redact` applied to tool inputs/outputs/diffs when not `"none"`
+- [x] Multiple formats: `--format html,json` writes both files
+- [x] Typecheck clean, no new dependencies
+- [x] Back-compat: legacy `export-html` format alias still maps to html
 
 **Tests:** new tests in `plugin-tests/export-format.test.ts` (or new file `export-json.test.ts`)
 
