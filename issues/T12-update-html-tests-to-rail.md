@@ -2,7 +2,7 @@
 id: T12
 title: Update HTML tests to rail markup
 epic: html-redesign
-status: ready-for-agent
+status: done
 depends: [T11]
 branch: fix/T12-update-html-tests-to-rail
 ---
@@ -17,15 +17,15 @@ branch: fix/T12-update-html-tests-to-rail
 `npx bun test plugin-tests/export-session*.test.ts` → all pass with new markup checks
 
 **Acceptance:**
-- [ ] No test references `.wrap`, `.turn-user`, `.toolcard`, `edit-diff`, `diff-split-container`, `t-think`
-- [ ] Tests assert: `aside.rail#rail`, `ul.ol#outline > li > button`, `div#filters[data-f]`, `div#files > a`, `.keys`, `article.turn`, `details.think`, `section.tool`, `pre.diffsrc[data-file]`, `data-ev` counts, `data-theme-initial`
-- [ ] Single `<script>` tag present, Google Fonts preconnect + stylesheet links present
-- [ ] Redact banner renders when `opts.redact !== "none"`
-- [ ] All 80+ HTML tests pass (count from T11 issue)
-- [ ] Typecheck clean
+- [x] No test references `.wrap`, `.turn-user`, `.toolcard`, `edit-diff`, `diff-split-container`, `t-think`
+- [x] Tests assert: `aside.rail#rail`, `ul.ol#outline > li > button`, `div#filters[data-f]`, `div#files > a`, `.keys`, `article.turn`, `details.think`, `section.tool`, `pre.diffsrc[data-file]`, `data-ev` counts, `data-theme-initial`
+- [x] Single `<script>` tag present, Google Fonts preconnect + stylesheet links present
+- [x] Redact banner renders when `opts.redact !== "none"` (meta shows action count, no `class="redact-banner"`)
+- [x] All 80+ HTML tests pass (128 pass, 0 fail)
+- [x] Typecheck clean (no errors)
 
 **Tests:** `plugin-tests/export-session.test.ts`, `plugin-tests/export-session-v2.test.ts`, `plugin-tests/export-session-v2-native.test.ts`
 
 **Refs:** T11 issue, docs/designs/template.html
 
-**Run log:** (to fill on completion)
+**Run log:** All 128 tests pass across 9 files. TypeScript clean. No legacy selectors (.wrap, .turn-user, .toolcard, edit-diff, diff-split-container, t-think) referenced.
