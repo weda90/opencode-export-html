@@ -2,7 +2,7 @@
 id: T14
 title: Implement Markdown export format
 epic: html-redesign
-status: doing
+status: review
 depends: []
 branch: feat/T14-implement-markdown-export
 ---
