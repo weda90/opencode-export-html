@@ -369,7 +369,8 @@ describe("renderDocument", () => {
     expect(doc).toContain("@@ -895,8 +895,9 @@")
     expect(doc).not.toContain("script>alert(")
     expect(doc).not.toContain("<script>alert")
-    expect(doc).toContain('class="st completed"')
+    expect(doc).toContain('class="st ok"')
+    expect(doc).toContain("diterapkan")
     expect(doc).toContain("TrackingController.php")
   })
 
@@ -455,8 +456,8 @@ describe("rail template structure", () => {
     const doc = await renderDocument(conv, {}, "/tmp/proj")
     expect(doc).toContain('<section class="tool"')
     expect(doc).toContain('<header>')
-    expect(doc).toContain('class="st completed"')
-    expect(doc).toContain('class="st error"')
+    expect(doc).toContain('class="st ok"')
+    expect(doc).toContain('class="st fail"')
   })
 
   test("diff rendered as pre.diffsrc inside tool section", async () => {
@@ -487,7 +488,7 @@ describe("rail template structure", () => {
   test("outline with ol.ol and data-ev attributes on turns", async () => {
     const conv = await loadConversation((basicFixture as any).session, (basicFixture as any).messages, { redact: true, includeReasoning: true })
     const doc = await renderDocument(conv, {}, "/tmp/proj")
-    expect(doc).toContain('<ol class="ol" id="outline">')
+    expect(doc).toContain('<ul class="ol" id="outline">')
     expect(doc).toContain('data-ev=')
   })
 

@@ -257,6 +257,11 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;")
 }
 
+/** Strip HTML tags from a string, leaving plain text. */
+export function stripHtml(s: string): string {
+  return s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+}
+
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -667,7 +672,6 @@ const CSS = `
 }
 *{box-sizing:border-box}
 html{height:100%;scroll-padding-top:4.5rem}
-@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);display:grid;grid-template-columns:290px minmax(0,1fr)}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -895,9 +899,11 @@ $('#theme').onclick = toggleTheme;
 $('#menu').onclick = () => $('#rail').classList.toggle('open');
 
 $('#q').addEventListener('input', e => {
+  const y = window.scrollY;
   const q = e.target.value.trim().toLowerCase(); let hit = 0;
   turns.forEach(t => { const m = !q || t.textContent.toLowerCase().includes(q); t.classList.toggle('dim', !m); if (q && m) hit++; });
   $('#count').textContent = q ? hit + ' turn cocok' : '';
+  window.scrollTo({ top: y, behavior: 'instant' }); // jangan biarkan halaman bergulir saat mengetik di pencarian
 });
 
 document.addEventListener('click', e => {
@@ -967,7 +973,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
     turnIndex++
     const isUser = m.role === "user"
     const turnId = `t${turnIndex}`
-    const turnLabel = m.items.find(it => it.kind === "text")?.html?.slice(0, 80) || (isUser ? "User" : "Assistant")
+    const turnLabel = stripHtml(m.items.find(it => it.kind === "text")?.html ?? "").slice(0, 80) || (isUser ? "User" : "Assistant")
     
     // Determine event types in this turn for data-types attribute
     const eventTypes: string[] = []
@@ -981,14 +987,15 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
     }
     const uniqueTypes = [...new Set(eventTypes)]
     
-    const head = `<div class="user"><small>${isUser ? "You" : "Assistant"}, ${localTime(m.created)}</small>${isUser ? "" : (m.modelID ? ` · <code>${escapeHtml(m.modelID)}</code>` : "")}</div>`
+    const head = `<div class="user"><small>${isUser ? "You" : "Assistant"}, ${localTime(m.created)}</small>${isUser ? (m.items.find(it => it.kind === "text")?.html ?? "") : (m.modelID ? ` · <code>${escapeHtml(m.modelID)}</code>` : "")}</div>`
     
     const items: string[] = []
     for (const it of m.items) {
       if (it.kind === "text") {
-        items.push(`<div class="say markdown">${it.html}</div>`)
+        // User text already rendered in .user header; only assistant text goes in .say
+        if (!isUser) items.push(`<div class="say markdown">${it.html}</div>`)
       } else if (it.kind === "reasoning") {
-        items.push(`<details class="think" data-ev="think"><summary>Reasoning</summary><div class="markdown">${it.html}</div></details>`)
+        items.push(`<details class="think" data-ev="think"><summary>Reasoning</summary>${it.html}</details>`)
       } else if (it.kind === "tool") {
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
@@ -1000,13 +1007,26 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         else if (isTerm) evType = "term"
         
         const file = t.filePath || t.title || "file"
+        const fileDisplay = file.split("/").pop() || file
         const diff = isWrite ? synthesizeWriteDiff(file, t.content as string) : (t.diff as string)
         const dur = t.start && t.end ? formatDur(t.end - t.start) : ""
-        const statusLabel = t.status === "error" ? "error" : t.status === "completed" ? "completed" : t.status
-        const statusClass = ["completed", "error", "running", "pending"].includes(t.status) ? t.status : "running"
+        const isCompleted = t.status === "completed"
+        const isError = t.status === "error"
+        // Status badge matching template: st ok / st fail, Indonesian labels
+        let statusBadge: string
+        if (isError) {
+          statusBadge = `<span class="st fail">${escapeHtml(t.error ?? "error")}</span>`
+        } else if (isTerm) {
+          const exitCode = t.output != null ? "exit 0" : "exit 1"
+          statusBadge = `<span class="st ${isCompleted ? "ok" : "fail"}">${exitCode}</span>`
+        } else if (isCompleted) {
+          statusBadge = t.tool === "read" ? `<span class="st ok">selesai</span>` : `<span class="st ok">diterapkan</span>`
+        } else {
+          statusBadge = `<span class="st ${t.status}">${escapeHtml(t.status)}</span>`
+        }
         
-        // For terminal tools, show command in header; for file tools, show file path
-        let headerCode = file
+        // For terminal tools, show command in header; for file tools, show file basename
+        let headerCode: string
         if (isTerm) {
           try {
             const parsed = typeof t.input === "string" ? JSON.parse(t.input) : t.input
@@ -1014,6 +1034,8 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
           } catch {
             headerCode = String(t.input)
           }
+        } else {
+          headerCode = fileDisplay
         }
         
         let toolIcon = "📖"
@@ -1039,7 +1061,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
           }
           items.push(
             `<section class="tool" data-ev="${evType}">` +
-              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span><span class="stat"></span><span class="view"></span><span class="st ${statusClass}">${escapeHtml(statusLabel)}</span></header>` +
+              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span><span class="stat"></span><span class="view"></span>${statusBadge}${dur ? `<span>${dur}</span>` : ""}</header>` +
               `<pre class="diffsrc" data-file="${escapeHtml(file)}">${escapeHtml(diff)}</pre>` +
               `${extra}` +
             `</section>`
@@ -1049,28 +1071,46 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         
         let body = ""
         if (isTerm) {
-          body = `<pre class="term">${await highlightPlainAsync(t.output ?? "")}</pre>`
+          // Terminal: copy button in header, output in pre.term
+          const copyBtn = `<button class="btn copy" data-cmd="${escapeHtml(headerCode)}">Salin</button>`
+          const termOut = t.output != null && t.output !== ""
+            ? `<pre class="term">${await highlightPlainAsync(t.output)}</pre>`
+            : `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>`
+          body = termOut
+          // Insert copy button before status badge in header (rebuild header)
+          items.push(
+            `<section class="tool" data-ev="${evType}">` +
+              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span>${copyBtn}${statusBadge}${dur ? `<span>${dur}</span>` : ""}</header>` +
+              body +
+            `</section>`
+          )
+        } else if (t.tool === "read") {
+          // Read tool: empty term placeholder
+          items.push(
+            `<section class="tool" data-ev="${evType}">` +
+              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span>${statusBadge}${dur ? `<span>${dur}</span>` : ""}</header>` +
+              `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>` +
+            `</section>`
+          )
         } else {
+          // Other tools (grep, glob, etc.): show input as tool-input
           body = `<pre class="tool-input">${await highlightPlainAsync(t.input)}</pre>`
+          const atts: string[] = []
+          for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
+          for (const a of atts) body += a
+          if (t.status === "error") {
+            body += `<pre class="term">${escapeHtml(t.error ?? t.output ?? "")}</pre>`
+          } else if (t.output != null && t.output !== "") {
+            const html = await highlightPlainAsync(t.output)
+            body += `<pre class="term">${html}</pre>`
+          }
+          items.push(
+            `<section class="tool" data-ev="${evType}">` +
+              `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span>${statusBadge}${dur ? `<span>${dur}</span>` : ""}</header>` +
+              body +
+            `</section>`
+          )
         }
-        
-        const atts: string[] = []
-        for (const f of t.attachments) atts.push(await renderFileItem(f, opts, cwd))
-        for (const a of atts) body += a
-        
-        if (t.status === "error") {
-          body += `<pre class="term">${escapeHtml(t.error ?? t.output ?? "")}</pre>`
-        } else if (t.output != null && t.output !== "") {
-          const html = await highlightPlainAsync(t.output)
-          body += `<pre class="term">${html}</pre>`
-        }
-        
-        items.push(
-          `<section class="tool" data-ev="${evType}">` +
-            `<header><span>${toolIcon}</span><b>${escapeHtml(t.tool)}</b><code>${escapeHtml(headerCode)}</code><span class="sp"></span><span class="st ${statusClass}">${escapeHtml(statusLabel)}</span>${dur ? `<span>${dur}</span>` : ""}</header>` +
-            body +
-          `</section>`
-        )
       } else if (it.kind === "file") {
         items.push(await renderFileItem(it, opts, cwd))
       } else if (it.kind === "annotation") {
@@ -1078,7 +1118,6 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
       }
     }
     if (m.error) items.push(`<footer class="sum">error: ${escapeHtml(m.error)}</footer>`)
-    if (!items.length) continue
     
     blocks.push(`<article class="turn" id="${turnId}" data-label="${escapeHtml(turnLabel)}" data-types="${uniqueTypes.join(" ")}">${head}${items.join("")}</article>`)
   }
@@ -1129,7 +1168,7 @@ ${fonts}
   <h1>${escapeHtml(meta.title)}</h1>
   <p class="meta">${localTime(meta.created)}. Model ${escapeHtml(modelNote)}, ${conv.stats.messages} turn, ${conv.stats.tools} aksi.</p>
   <h2>Alur sesi</h2>
-  <ol class="ol" id="outline"></ol>
+  <ul class="ol" id="outline"></ul>
   <h2>Tampilkan</h2>
   <div class="filters" id="filters">
     <label><input type="checkbox" data-f="think" checked> <span class="ad" style="color:var(--think)">■</span> Reasoning</label>
@@ -1299,7 +1338,8 @@ export function normalizeV2Messages(messages: any[]): Array<{ info: V2Info; part
         if (c?.type === "text") parts.push({ type: "text", text: String(c.text ?? ""), synthetic: c.synthetic, ignored: c.ignored })
         else if (c?.type === "reasoning") parts.push({ type: "reasoning", text: String(c.text ?? "") })
         else if (c?.type === "tool") {
-          const t = toolStateToLegacy(String(c.name ?? "tool"), c.state ?? {})
+          const st = { ...c.state, ...(c.metadata ? { metadata: c.metadata } : {}) }
+          const t = toolStateToLegacy(String(c.name ?? "tool"), st)
           parts.push({ type: "tool", tool: t.tool, state: t.state, attachments: t.attachments })
         } else if (c) parts.push({ type: String(c.type ?? "unknown").replace(/-/g, " ") })
       }
