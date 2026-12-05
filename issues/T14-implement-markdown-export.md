@@ -2,7 +2,7 @@
 id: T14
 title: Implement Markdown export format
 epic: html-redesign
-status: ready-for-agent
+status: doing
 depends: []
 branch: feat/T14-implement-markdown-export
 ---
@@ -54,18 +54,27 @@ Hi there!
 ```
 
 **Acceptance:**
-- [ ] `--format md` produces valid Markdown file at expected path
-- [ ] Turn headers: `## <n> · role · time`
-- [ ] Reasoning as `> **Reasoning**` blockquotes; `--no-include-reasoning` omits
-- [ ] Tool calls: `### Tool: <name> (<status>, <duration>ms)` + fenced output (`diff` for edits, `json` for other tools)
-- [ ] File list section with additions/deletions
-- [ ] Toast notice at bottom linking to HTML export
-- [ ] `opts.redact` applied to tool inputs/outputs/diffs when not `"none"`
-- [ ] Multiple formats: `--format html,md,json` writes all three files
-- [ ] Typecheck clean, no new dependencies
+- [x] `--format md` produces valid Markdown file at expected path
+- [x] Turn headers: `## <n> · role · time`
+- [x] Reasoning as `> **Reasoning**` blockquotes; `--no-include-reasoning` omits
+- [x] Tool calls: `### Tool: <name> (<status>, <duration>ms)` + fenced output (`diff` for edits, `json` for other tools)
+- [x] File list section with additions/deletions
+- [x] Toast notice at bottom linking to HTML export
+- [x] `opts.redact` applied to tool inputs/outputs/diffs when not `"none"`
+- [x] Multiple formats: `--format html,md,json` writes all three files
+- [x] Typecheck clean, no new dependencies
 
 **Tests:** new tests in `plugin-tests/export-format.test.ts` (or new file `export-md.test.ts`)
 
 **Refs:** v2.5.1 (`ddde60b`) Markdown writer from T09, README format table
 
-**Run log:** (to fill on completion)
+**Run log:**
+- `bun run typecheck` → `$ tsc --noEmit`, no diagnostics.
+- `bun test plugin-tests/export-md.test.ts` → 8 pass, 0 fail (40 expect calls).
+- `bun test` → 148 pass, 0 fail across 11 files.
+- Demo `--format md` on a two-turn edit fixture → `exports/Test-20261205-074707.md`, 642 bytes.
+- Visible result: `# Test`, `**Model:** anthropic/claude-sonnet-4-6`, `## 1 · user · 22:13:20`, `> **Reasoning**`, `### Tool: edit (ok, 123ms)`, ```` ```diff ````, `## Files changed` → `` `file.ts` (+1 −0) ``, toast links `Test-20261205-074707.html`.
+- `opts.redact` covered by test: `sk-…` becomes `[REDACTED: api key]` in input/output/diff.
+- Multi-format covered by test: `--format html,md,json` writes three files with the same timestamp base.
+- Session export: `docs/sessions/T14-implement-markdown-export-session.html` (1264.7 KiB).
+- Tutorial: `docs/tutorials/T14-implement-markdown-export.md` → `VERDICT PASS` (6 commands, 45 output lines).
