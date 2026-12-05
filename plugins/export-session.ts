@@ -27,7 +27,7 @@ export type ExportOptions = {
   theme?: "auto" | "light" | "dark"
   includeReasoning?: boolean
   includeFiles?: boolean
-  redact?: boolean
+  redact?: boolean | "none"
   title?: string
   open?: boolean
   format?: string
@@ -53,6 +53,8 @@ type ToolRender = {
   title?: string
   status: string
   input: string
+  /** Raw tool input (object when the tool takes structured args), already redacted. */
+  inputData?: unknown
   output?: string
   error?: string
   start?: number
@@ -60,14 +62,15 @@ type ToolRender = {
   attachments: FileRender[]
   diff?: string
   filePath?: string
+  fileStats?: Array<{ path: string; additions: number; deletions: number }>
   content?: string
   additions?: number
   deletions?: number
 }
 
 type ItemRender =
-  | { kind: "text"; role: string; html: string }
-  | { kind: "reasoning"; html: string }
+  | { kind: "text"; role: string; text: string; html: string }
+  | { kind: "reasoning"; text: string; html: string }
   | ToolRender
   | { kind: "file"; mime?: string; filename?: string; dataUri?: string; url?: string }
   | { kind: "annotation"; text: string }
@@ -174,6 +177,10 @@ export function parseExportArgs(text: string): ExportOptions {
       case "--include-reasoning":
         noValue()
         opts.includeReasoning = true
+        break
+      case "--no-include-reasoning":
+        noValue()
+        opts.includeReasoning = false
         break
       case "--no-include-files":
         noValue()
@@ -356,6 +363,32 @@ export function applyRedaction(text: string, scope: "all" | "tool"): { text: str
   return { text: out, count }
 }
 
+/** Redaction is on by default; `false` and the string `"none"` both disable it. */
+export function redactionEnabled(opts: ExportOptions): boolean {
+  return opts.redact !== false && opts.redact !== "none"
+}
+
+/** Redact a structured tool input while keeping its JSON shape when possible. */
+function redactValue(value: unknown): unknown {
+  if (value == null) return value
+  let text: string | undefined
+  try {
+    text = typeof value === "string" ? value : JSON.stringify(value)
+  } catch {
+    return "[unserializable input]"
+  }
+  if (typeof text !== "string") return value
+  const { text: out } = applyRedaction(text, "tool")
+  if (out === text) return value
+  if (typeof value === "string") return out
+  try {
+    return JSON.parse(out)
+  } catch {
+    // Keep the redacted text rather than falling back to the original secret.
+    return out
+  }
+}
+
 /* ---------------------- 4. markdown -> sanitized HTML -------------------- */
 
 const SANITIZE_OPTIONS = {
@@ -463,7 +496,7 @@ export async function loadConversation(
     cost: session.cost ?? 0,
   }
 
-  const redact = opts.redact !== false
+  const redact = redactionEnabled(opts)
   const out: RenderMessage[] = []
   let statTools = 0
   let statErrors = 0
@@ -528,6 +561,21 @@ export async function loadConversation(
           typeof filediff?.additions === "number" ? (filediff.additions as number) : sumField("additions")
         const deletions =
           typeof filediff?.deletions === "number" ? (filediff.deletions as number) : sumField("deletions")
+        const perFileStats = fileEntries.length
+          ? fileEntries
+              .filter((f) => typeof f?.file === "string")
+              .map((f) => {
+                const patch = typeof f.patch === "string" ? f.patch : ""
+                const counts = diffCounts(patch)
+                return {
+                  path: String(f.file),
+                  additions: typeof f.additions === "number" ? (f.additions as number) : counts.additions,
+                  deletions: typeof f.deletions === "number" ? (f.deletions as number) : counts.deletions,
+                }
+              })
+          : filePath
+            ? [{ path: filePath, additions: additions ?? 0, deletions: deletions ?? 0 }]
+            : undefined
         const content =
           inputRaw &&
           typeof inputRaw === "object" &&
@@ -538,6 +586,7 @@ export async function loadConversation(
         const inputForCard = content !== undefined && filePath ? filePath : inputText
         const redInput = redact ? applyRedaction(inputForCard, "tool") : { text: inputForCard, count: 0 }
         redactions += redInput.count
+        const inputData = redact ? redactValue(inputRaw) : inputRaw
 
         let contentText: string | undefined
         if (content !== undefined) {
@@ -577,6 +626,7 @@ export async function loadConversation(
           title: st.title,
           status,
           input: redInput.text,
+          inputData,
           output: outputText,
           error: status === "error" ? outputText : undefined,
           start: st.time?.start,
@@ -584,6 +634,7 @@ export async function loadConversation(
           attachments,
           diff: diffText,
           filePath,
+          fileStats: perFileStats,
           content: contentText,
           additions,
           deletions,
@@ -593,7 +644,7 @@ export async function loadConversation(
         if (opts.includeReasoning) {
           const rt = redact ? applyRedaction(rawText(part.text), "all") : { text: rawText(part.text), count: 0 }
           redactions += rt.count
-          items.push({ kind: "reasoning", html: await markdownToHtml(rt.text) })
+          items.push({ kind: "reasoning", text: rt.text, html: await markdownToHtml(rt.text) })
         }
       } else if (t === "file" || t === "image") {
         items.push({
@@ -609,7 +660,7 @@ export async function loadConversation(
         if (isExportHtmlPrompt(ttRaw, info.role)) continue
         const tt = redact ? applyRedaction(ttRaw, "all") : { text: ttRaw, count: 0 }
         redactions += tt.count
-        items.push({ kind: "text", role: info.role || "assistant", html: await markdownToHtml(tt.text) })
+        items.push({ kind: "text", role: info.role || "assistant", text: tt.text, html: await markdownToHtml(tt.text) })
       } else if (t === "step-finish") {
         if (isExportTurn) continue
         const tk = part.tokens ?? {}
@@ -1145,7 +1196,7 @@ export async function renderDocument(conv: Conversation, opts: ExportOptions, cw
     `${conv.stats.tools} tool calls · model ${escapeHtml(modelNote)}`
   
   const initialTheme = opts.theme === "light" || opts.theme === "dark" ? opts.theme : "auto"
-  const redactionBanner = conv.stats.redactions > 0 && opts.redact !== false
+  const redactionBanner = conv.stats.redactions > 0 && redactionEnabled(opts)
     ? `<div class="redact-banner"><strong>Redacted:</strong> ${conv.stats.redactions} value${conv.stats.redactions === 1 ? "" : "s"} hidden from this export. Re-export with <code>--no-redact</code> to include them.</div>`
     : ""
   
@@ -1210,6 +1261,170 @@ ${body}
 `
 }
 
+/* ---------------------------- JSON writer -------------------------------- */
+
+export type JsonFile = { path: string; additions: number; deletions: number }
+
+export type JsonExport = {
+  meta: {
+    title: string
+    model: string | null
+    directory: string
+    created: string
+    updated: string
+    tokens: { input: number; output: number; reasoning: number }
+    cost: number
+  }
+  messages: Array<{
+    index: number
+    role: string
+    timestamp: string
+    items: Array<Record<string, unknown>>
+  }>
+  stats: { turns: number; tools: number; files: number }
+  files: JsonFile[]
+}
+
+const EXPORT_FILE_TOOLS = ["edit", "write", "apply_patch"]
+
+function isoTime(ts: number): string {
+  try {
+    return new Date(ts).toISOString()
+  } catch {
+    return String(ts)
+  }
+}
+
+function diffCounts(diff: string): { additions: number; deletions: number } {
+  let additions = 0
+  let deletions = 0
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) additions++
+    else if (line.startsWith("-") && !line.startsWith("---")) deletions++
+  }
+  return { additions, deletions }
+}
+
+function contentLines(content: string): number {
+  const lines = content.replace(/\r/g, "").split("\n")
+  if (lines.length && lines[lines.length - 1] === "") lines.pop()
+  return lines.length
+}
+
+/** Unique file paths touched by edit/write tools, with summed additions/deletions. */
+export function collectJsonFiles(conv: Conversation): JsonFile[] {
+  const files = new Map<string, { additions: number; deletions: number }>()
+  const add = (filePath: string, additions: number, deletions: number) => {
+    const existing = files.get(filePath) ?? { additions: 0, deletions: 0 }
+    existing.additions += additions
+    existing.deletions += deletions
+    files.set(filePath, existing)
+  }
+
+  for (const message of conv.messages) {
+    for (const item of message.items) {
+      if (item.kind !== "tool" || !EXPORT_FILE_TOOLS.includes(item.tool)) continue
+      if (item.fileStats?.length) {
+        for (const entry of item.fileStats) add(entry.path, entry.additions, entry.deletions)
+        continue
+      }
+      if (!item.filePath) continue
+      const counts = item.diff ? diffCounts(item.diff) : { additions: 0, deletions: 0 }
+      const additions = item.additions ?? (item.content !== undefined ? contentLines(item.content) : counts.additions)
+      const deletions = item.deletions ?? counts.deletions
+      add(item.filePath, additions, deletions)
+    }
+  }
+  return [...files.entries()].map(([filePath, counts]) => ({ path: filePath, ...counts }))
+}
+
+function jsonToolInput(item: ToolRender): unknown {
+  if (item.inputData !== undefined) return item.inputData
+  try {
+    return JSON.parse(item.input)
+  } catch {
+    return item.input
+  }
+}
+
+function jsonItem(item: ItemRender, includeFiles: boolean): Record<string, unknown> {
+  if (item.kind === "text") {
+    return { kind: "text", text: item.text, html: item.html }
+  }
+  if (item.kind === "reasoning") {
+    return { kind: "reasoning", text: item.text, html: item.html }
+  }
+  if (item.kind === "tool") {
+    return {
+      kind: "tool",
+      name: item.tool,
+      status: item.status,
+      duration: item.start !== undefined && item.end !== undefined ? item.end - item.start : null,
+      input: jsonToolInput(item),
+      output: item.output ?? null,
+      diff: item.diff ?? null,
+      attachments: item.attachments.map((a) => ({
+        mime: a.mime ?? null,
+        filename: a.filename ?? null,
+        url: a.url ?? null,
+        ...(includeFiles && a.dataUri ? { dataUri: a.dataUri } : {}),
+      })),
+    }
+  }
+  if (item.kind === "file") {
+    return {
+      kind: "file",
+      mime: item.mime ?? null,
+      filename: item.filename ?? null,
+      url: item.url ?? null,
+      ...(includeFiles && item.dataUri ? { dataUri: item.dataUri } : {}),
+    }
+  }
+  return { kind: "annotation", text: item.text }
+}
+
+/** Render the canonical JSON archive. Reasoning is included unless explicitly disabled. */
+export function renderJson(conv: Conversation, opts: ExportOptions = {}): string {
+  const includeReasoning = opts.includeReasoning !== false
+  const includeFiles = opts.includeFiles !== false
+
+  const messages = conv.messages.map((message, index) => ({
+    index,
+    role: message.role,
+    timestamp: isoTime(message.created),
+    items: message.items
+      .filter((item) => includeReasoning || item.kind !== "reasoning")
+      .map((item) => jsonItem(item, includeFiles)),
+  }))
+
+  const toolCount = messages.reduce(
+    (sum, message) => sum + message.items.filter((item) => item.kind === "tool").length,
+    0,
+  )
+  const files = collectJsonFiles(conv)
+
+  const json: JsonExport = {
+    meta: {
+      title: conv.meta.title,
+      model: conv.meta.model ? `${conv.meta.model.providerID}/${conv.meta.model.id}` : null,
+      directory: conv.meta.directory,
+      created: isoTime(conv.meta.created),
+      updated: isoTime(conv.meta.updated),
+      tokens: {
+        input: conv.meta.tokens.input,
+        output: conv.meta.tokens.output,
+        reasoning: conv.meta.tokens.reasoning,
+      },
+      cost: conv.meta.cost,
+    },
+    messages,
+    stats: { turns: messages.length, tools: toolCount, files: files.length },
+    files,
+  }
+
+  return JSON.stringify(json, null, 2)
+}
+
 /* ------------------------------ 7. tool ---------------------------------- */
 
 export function expandHome(value: string, home = os.homedir()): string {
@@ -1218,29 +1433,91 @@ export function expandHome(value: string, home = os.homedir()): string {
   return value
 }
 
-function defaultName(meta: SessionMeta): string {
-  const base = slugify(meta.title) || `session-${meta.id.slice(-8)}`
-  return `${base}-${stamp()}.html`
+export type ExportFormat = "html" | "md" | "json"
+
+const FORMAT_EXT: Record<ExportFormat, string> = { html: "html", md: "md", json: "json" }
+const EXT_FORMAT: Record<string, ExportFormat> = {
+  ".html": "html",
+  ".htm": "html",
+  ".md": "md",
+  ".markdown": "md",
+  ".json": "json",
 }
 
-function defaultOutput(cwd: string, meta: SessionMeta): string {
-  return path.join(cwd || process.cwd(), "exports", defaultName(meta))
+/** Canonicalise the `--format` list; defaults to html and drops duplicates. */
+export function parseFormats(format?: string): ExportFormat[] {
+  const requested = format ? format.split(",").map((f) => f.trim().toLowerCase()).filter(Boolean) : ["html"]
+  const formats: ExportFormat[] = []
+  for (const raw of requested) {
+    const value: ExportFormat | undefined =
+      raw === "html" || raw === "export-html" ? "html" : raw === "md" || raw === "markdown" ? "md" : raw === "json" ? "json" : undefined
+    if (!value) throw new Error(`Unknown format: ${raw}`)
+    if (!formats.includes(value)) formats.push(value)
+  }
+  return formats.length ? formats : ["html"]
 }
 
-async function resolveOutput(opts: ExportOptions, cwd: string, meta: SessionMeta): Promise<string> {
-  if (!opts.output) return defaultOutput(cwd, meta)
+/** Safe filename stem that keeps the author's capitalisation (`Test`, not `test`). */
+function filenameBase(title: string): string {
+  const cleaned = title
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+  return cleaned || "session"
+}
+
+function defaultBase(meta: SessionMeta): string {
+  return `${filenameBase(meta.title) || `session-${meta.id.slice(-8)}`}-${stamp()}`
+}
+
+/** Map every requested format to `<base>.<format-extension>`. */
+function formatPaths(basePath: string, formats: ExportFormat[]): Record<ExportFormat, string> {
+  return Object.fromEntries(formats.map((format) => [format, `${basePath}.${FORMAT_EXT[format]}`])) as Record<
+    ExportFormat,
+    string
+  >
+}
+
+function defaultOutput(cwd: string, meta: SessionMeta, formats: ExportFormat[]): Record<ExportFormat, string> {
+  const base = defaultBase(meta)
+  const directory = path.join(cwd || process.cwd(), "exports")
+  return formatPaths(path.join(directory, base), formats)
+}
+
+async function resolveOutputs(
+  opts: ExportOptions,
+  cwd: string,
+  meta: SessionMeta,
+  formats: ExportFormat[],
+): Promise<Record<ExportFormat, string>> {
+  if (!opts.output) return defaultOutput(cwd, meta, formats)
 
   const explicitDirectory = /[\\/]$/.test(opts.output)
   const target = path.resolve(cwd, expandHome(opts.output))
   const stats = await fs.stat(target).catch(() => undefined)
+  const base = defaultBase(meta)
 
-  if (explicitDirectory) {
-    if (stats && !stats.isDirectory()) throw new Error(`Output path is not a directory: ${target}`)
-    return path.join(target, defaultName(meta))
+  if (explicitDirectory || stats?.isDirectory()) return formatPaths(path.join(target, base), formats)
+
+  const ext = path.extname(target).toLowerCase()
+  const known = EXT_FORMAT[ext]
+
+  if (stats) {
+    if (formats.length === 1 && known === formats[0]) return { [formats[0]]: target } as Record<ExportFormat, string>
+    if (known) return formatPaths(target.slice(0, target.length - path.extname(target).length), formats)
+    return formatPaths(target, formats)
   }
-  if (stats?.isDirectory()) return path.join(target, defaultName(meta))
-  if (stats) return target
-  return /\.html?$/i.test(target) ? target : path.join(target, defaultName(meta))
+
+  if (known) {
+    if (formats.length === 1 && known === formats[0]) return { [formats[0]]: target } as Record<ExportFormat, string>
+    return formatPaths(target.slice(0, target.length - path.extname(target).length), formats)
+  }
+
+  // A bare missing path is a base name for json/multi-format exports, but keeps
+  // the historical "missing dir" behaviour for a single HTML export.
+  if (formats.length === 1 && formats[0] === "html") return formatPaths(path.join(target, base), ["html"])
+  return formatPaths(target, formats)
 }
 
 /* ----------------- 8. V2 message normalization ---------------------- */
@@ -1414,10 +1691,13 @@ export async function exportCurrentSessionV2(
   opts: ExportOptions,
   signal?: AbortSignal,
   fullHistory?: (sessionID: string) => Promise<any[]>,
-): Promise<{ file: string; htmlSize: number; conversation: Conversation }> {
+): Promise<{ file: string; files: string[]; htmlSize: number; bytes: number; conversation: Conversation }> {
   const check = () => {
     if (signal?.aborted) throw new DOMException("Export aborted", "AbortError")
   }
+
+  const formats = parseFormats(opts.format)
+  if (formats.includes("md")) throw new Error("Markdown export is not implemented yet")
 
   check()
   const session = await ctx.session.get({ sessionID })
@@ -1427,21 +1707,43 @@ export async function exportCurrentSessionV2(
   const cwd = ctx.location?.directory || process.cwd()
   const sessionForMeta = { ...(session ?? {}), id: session?.id ?? sessionID, directory: session?.directory ?? cwd }
   check()
-  const conversation = await loadConversation(sessionForMeta, normalizeV2Messages(rawMessages), { ...opts, includeReasoning: true }, signal)
+  const conversation = await loadConversation(
+    sessionForMeta,
+    normalizeV2Messages(rawMessages),
+    { ...opts, includeReasoning: opts.includeReasoning !== false },
+    signal,
+  )
   check()
-  const html = await renderDocument(conversation, opts, cwd)
-  check()
-  const file = await resolveOutput(opts, cwd, conversation.meta)
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, html, "utf-8")
-  return { file, htmlSize: Buffer.byteLength(html), conversation }
+
+  const outputs = await resolveOutputs(opts, cwd, conversation.meta, formats)
+  const html = formats.includes("html") ? await renderDocument(conversation, opts, cwd) : ""
+  const json = formats.includes("json") ? renderJson(conversation, opts) : ""
+
+  for (const format of formats) {
+    check()
+    const file = outputs[format]
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, format === "html" ? html : json, "utf-8")
+  }
+
+  const files = formats.map((format) => outputs[format])
+  const primary = formats.includes("html") ? "html" : formats[0]
+  const htmlBytes = html ? Buffer.byteLength(html) : 0
+  const jsonBytes = json ? Buffer.byteLength(json) : 0
+  return {
+    file: outputs[primary],
+    files,
+    htmlSize: htmlBytes,
+    bytes: formats.reduce((sum, format) => sum + (format === "html" ? htmlBytes : jsonBytes), 0),
+    conversation,
+  }
 }
 
 const EXPORT_STATUS_FILE = ".export-session.json"
 
 type ExportStatus =
   | { status: "running"; started: number }
-  | { status: "done"; started: number; file: string; messages?: number; tools?: number }
+  | { status: "done"; started: number; file: string; files?: string[]; messages?: number; tools?: number }
   | { status: "error"; started: number; message: string }
 
 export async function writeExportStatus(cwd: string, status: ExportStatus): Promise<void> {
@@ -1479,6 +1781,7 @@ export default Plugin.define({
             includeFiles: { type: "boolean", description: "Embed local file/image attachments as data URIs (default true)" },
             redact: { type: "boolean", description: "Redact obvious secrets (API keys, tokens, {env:VAR} refs); default true" },
             title: { type: "string", description: "Override the title shown in the report header" },
+            format: { type: "string", description: "Comma-separated formats: html, json (default html)" },
           },
           additionalProperties: false,
         },
@@ -1491,19 +1794,30 @@ export default Plugin.define({
             includeFiles: args.includeFiles,
             redact: args.redact,
             title: args.title,
+            format: args.format,
           }
-          const { file, htmlSize, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
+          const { file, files, bytes, conversation } = await exportCurrentSessionV2(ctx, context.sessionID, opts, context.signal)
           const s = conversation.stats
           const rel = file.startsWith(directory) ? file.slice(directory.length) : file
+          const written = files.length === 1 ? file : files.join("\n")
           const text =
-            `Exported conversation "${conversation.meta.title}" to:\n${file}\n\n` +
-            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors · ${(htmlSize / 1024).toFixed(1)} KiB` +
+            `Exported conversation "${conversation.meta.title}" to:\n${written}\n\n` +
+            `${s.messages} messages · ${s.tools} tool calls · ${s.errors} errors` +
+            (bytes ? ` · ${(bytes / 1024).toFixed(1)} KiB` : "") +
             (s.reasoning ? ` · ${s.reasoning} reasoning block(s)` : "") +
             (s.redactions > 0 ? ` · ${s.redactions} value(s) redacted` : "") +
             `\n\nOpen it with \`open "${rel}"\``
           return {
             content: text,
-            metadata: { file, size: htmlSize, messages: s.messages, tools: s.tools, errors: s.errors, redactions: s.redactions },
+            metadata: {
+              file,
+              files,
+              size: bytes,
+              messages: s.messages,
+              tools: s.tools,
+              errors: s.errors,
+              redactions: s.redactions,
+            },
           }
         },
       })
@@ -1520,15 +1834,16 @@ export default Plugin.define({
           try {
             const opts = parseExportArgs(prompt.text)
             await writeExportStatus(cwd, { status: "running", started })
-            const { file, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
+            const { file, files, conversation } = await exportCurrentSessionV2(ctx, sessionID, opts)
             await writeExportStatus(cwd, {
               status: "done",
               started,
               file,
+              files,
               messages: conversation.stats.messages,
               tools: conversation.stats.tools,
             })
-            if (opts.open !== false) openReport(file)
+            if (opts.open !== false && parseFormats(opts.format).includes("html")) openReport(file)
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
             await writeExportStatus(cwd, { status: "error", started, message })
