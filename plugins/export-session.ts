@@ -777,8 +777,10 @@ main{min-width:0;overflow-x:clip}
 .markdown img,.user img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
 
 /* reasoning: lebih redup, serif miring, garis ungu di kiri, tertutup secara default */
-details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
-details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
+details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute);overflow:hidden}
+details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think);list-style:none}
+details.think summary::-webkit-details-marker{display:none}
+details.think[open]{max-height:60vh;overflow:auto}
 details.think p{font-style:italic;margin:.5rem 0 0}
 
 /* tool card: header ringkas, body bisa berupa diff atau terminal */
@@ -1051,7 +1053,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
         const isWrite = t.tool === "write" && t.content !== undefined
-        const isTerm = t.tool === "bash" || t.tool === "grep" || t.tool === "glob"
+        const isTerm = t.tool === "bash" || t.tool === "shell" || t.tool === "grep" || t.tool === "glob"
         
         let evType = "tool"
         if (isFileDiff || isWrite) evType = "diff"
@@ -1092,7 +1094,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         let toolIcon = "📖"
         if (t.tool === "edit") toolIcon = "✎"
         else if (t.tool === "write") toolIcon = "✎"
-        else if (t.tool === "bash") toolIcon = "▶"
+        else if (t.tool === "bash" || t.tool === "shell") toolIcon = "▶"
         else if (t.tool === "read") toolIcon = "📖"
         else if (t.tool === "grep") toolIcon = "🔍"
         else if (t.tool === "glob") toolIcon = "📁"
@@ -1122,12 +1124,15 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         
         let body = ""
         if (isTerm) {
-          // Terminal: copy button in header, output in pre.term
+          // Terminal: copy button in header, input + output in pre.term
           const copyBtn = `<button class="btn copy" data-cmd="${escapeHtml(headerCode)}">Salin</button>`
+          const termIn = headerCode && headerCode.trim()
+            ? `<pre class="term" style="max-height:0;padding:0;margin:0"><span class="cmd">$ </span>${escapeHtml(headerCode.trim())}</pre>`
+            : `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>`
           const termOut = t.output != null && t.output !== ""
             ? `<pre class="term">${await highlightPlainAsync(t.output)}</pre>`
             : `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>`
-          body = termOut
+          body = termIn + termOut
           // Insert copy button before status badge in header (rebuild header)
           items.push(
             `<section class="tool" data-ev="${evType}">` +
@@ -1425,7 +1430,147 @@ export function renderJson(conv: Conversation, opts: ExportOptions = {}): string
   return JSON.stringify(json, null, 2)
 }
 
-/* ------------------------------ 7. tool ---------------------------------- */
+/* ---------------------------- Markdown writer ----------------------------- */
+
+function clockTime(ts: number): string {
+  const d = new Date(ts)
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`
+}
+
+/** Keep a title literal when it contains Markdown punctuation. */
+function mdInline(text: string): string {
+  return text.replace(/([\\`*_{}[\]()#+.!<>|])/g, "\\$1")
+}
+
+function mdRedact(text: string, opts: ExportOptions, scope: "all" | "tool"): string {
+  if (!redactionEnabled(opts)) return text
+  return applyRedaction(text, scope).text
+}
+
+function mdStatus(status: string): string {
+  if (status === "completed" || status === "success") return "ok"
+  if (status === "error" || status === "failed" || status === "failure") return "error"
+  return status || "pending"
+}
+
+/** Longest backtick run inside the body, so fenced blocks never close early. */
+function mdFence(language: string, body: string): string {
+  const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = "`".repeat(Math.max(3, longest + 1))
+  return `${fence}${language}\n${body}\n${fence}`
+}
+
+function mdToolJson(item: ToolRender, opts: ExportOptions): string {
+  const payload: Record<string, unknown> = {
+    input: jsonToolInput(item),
+    output: item.output ?? null,
+  }
+  if (item.error) payload.error = item.error
+  const safe = redactionEnabled(opts) ? redactValue(payload) : payload
+  return typeof safe === "string" ? safe : JSON.stringify(safe, null, 2)
+}
+
+function mdFileLine(item: FileRender, includeFiles: boolean): string {
+  const name = item.filename || item.url || "attachment"
+  if (includeFiles && item.dataUri && item.mime?.startsWith("image/")) return `![${name}](${item.dataUri})`
+  if (item.url && /^https?:\/\//i.test(item.url)) return `- [${name}](${item.url})`
+  return `- ${name}${item.mime ? ` (${item.mime})` : ""}`
+}
+
+/** Human-readable Markdown archive. Works on the same normalized (and already
+ *  redacted) conversation as the HTML/JSON renderers. */
+export function renderMarkdown(conv: Conversation, opts: ExportOptions = {}, filePath?: string): string {
+  const meta = conv.meta
+  const includeReasoning = opts.includeReasoning !== false
+  const includeFiles = opts.includeFiles !== false
+  const modelNote = meta.model ? `${meta.model.providerID}/${meta.model.id}` : "opencode"
+  const lines: string[] = []
+
+  lines.push(`# ${mdInline(meta.title.replace(/\s*\n\s*/g, " "))}`)
+  lines.push("")
+  lines.push(`**Model:** ${modelNote}  **Directory:** ${meta.directory || "."}`)
+  lines.push(`**Created:** ${isoTime(meta.created)}  **Updated:** ${isoTime(meta.updated)}`)
+  lines.push(`**Tokens:** ${formatTokens(meta.tokens.input)} in · ${formatTokens(meta.tokens.output)} out  **Cost:** ${formatCost(meta.cost)}`)
+  lines.push("")
+  lines.push("---")
+  lines.push("")
+
+  let turnNo = 0
+  for (const message of conv.messages) {
+    turnNo++
+    lines.push(`## ${turnNo} · ${message.role || "assistant"} · ${clockTime(message.created)}`)
+    lines.push("")
+
+    for (const item of message.items) {
+      if (item.kind === "reasoning") {
+        if (!includeReasoning) continue
+        lines.push("> **Reasoning**")
+        for (const line of mdRedact(item.text, opts, "all").split("\n")) lines.push(`> ${line}`)
+        lines.push("")
+      } else if (item.kind === "text") {
+        lines.push(mdRedact(item.text, opts, "all"))
+        lines.push("")
+      } else if (item.kind === "tool") {
+        const duration =
+          item.start !== undefined && item.end !== undefined ? Math.max(0, item.end - item.start) : 0
+        const status = mdStatus(item.status)
+        lines.push(`### Tool: ${item.tool} (${status}, ${duration}ms)`)
+        lines.push("")
+
+        const diff =
+          item.diff ??
+          (item.tool === "write" && item.content !== undefined
+            ? synthesizeWriteDiff(item.filePath || item.title || "file", item.content)
+            : undefined)
+        if (diff) {
+          lines.push(mdFence("diff", mdRedact(diff, opts, "tool")))
+        } else {
+          lines.push(mdFence("json", mdToolJson(item, opts)))
+        }
+        lines.push("")
+        for (const attachment of item.attachments) {
+          lines.push(mdFileLine(attachment, includeFiles))
+          lines.push("")
+        }
+      } else if (item.kind === "file") {
+        lines.push(mdFileLine(item, includeFiles))
+        lines.push("")
+      } else if (item.kind === "annotation") {
+        lines.push(`*${mdRedact(item.text, opts, "all")}*`)
+        lines.push("")
+      }
+    }
+
+    if (message.error) {
+      lines.push(`> **Error:** ${mdRedact(message.error, opts, "all")}`)
+      lines.push("")
+    }
+  }
+
+  const files = collectJsonFiles(conv)
+  lines.push("---")
+  lines.push("")
+  lines.push("## Files changed")
+  if (files.length) {
+    for (const file of files) lines.push(`- \`${file.path}\` (+${file.additions} −${file.deletions})`)
+  } else {
+    lines.push("_No file changes._")
+  }
+  lines.push("")
+
+  const htmlName =
+    filePath && /\.md$/i.test(filePath)
+      ? path.basename(filePath.replace(/\.md$/i, ".html"))
+      : `${filenameBase(meta.title)}.html`
+  lines.push("---")
+  lines.push("")
+  lines.push(`> Exported by opencode-export-session — open \`${htmlName}\` for interactive view`)
+
+  return `${lines.join("\n")}\n`
+}
+
+/* ---------------------------- Shell writer --------------------------------- */
 
 export function expandHome(value: string, home = os.homedir()): string {
   if (value === "~") return home
@@ -1450,7 +1595,10 @@ export function parseFormats(format?: string): ExportFormat[] {
   const formats: ExportFormat[] = []
   for (const raw of requested) {
     const value: ExportFormat | undefined =
-      raw === "html" || raw === "export-html" ? "html" : raw === "md" || raw === "markdown" ? "md" : raw === "json" ? "json" : undefined
+      raw === "html" || raw === "export-html" ? "html" :
+      raw === "md" || raw === "markdown" ? "md" :
+      raw === "json" ? "json" :
+      undefined
     if (!value) throw new Error(`Unknown format: ${raw}`)
     if (!formats.includes(value)) formats.push(value)
   }
@@ -1697,7 +1845,6 @@ export async function exportCurrentSessionV2(
   }
 
   const formats = parseFormats(opts.format)
-  if (formats.includes("md")) throw new Error("Markdown export is not implemented yet")
 
   check()
   const session = await ctx.session.get({ sessionID })
@@ -1718,23 +1865,23 @@ export async function exportCurrentSessionV2(
   const outputs = await resolveOutputs(opts, cwd, conversation.meta, formats)
   const html = formats.includes("html") ? await renderDocument(conversation, opts, cwd) : ""
   const json = formats.includes("json") ? renderJson(conversation, opts) : ""
+  const md = formats.includes("md") ? renderMarkdown(conversation, opts, outputs.md) : ""
+  const bodies: Record<ExportFormat, string> = { html, json, md }
 
   for (const format of formats) {
     check()
     const file = outputs[format]
     await fs.mkdir(path.dirname(file), { recursive: true })
-    await fs.writeFile(file, format === "html" ? html : json, "utf-8")
+    await fs.writeFile(file, bodies[format], "utf-8")
   }
 
   const files = formats.map((format) => outputs[format])
   const primary = formats.includes("html") ? "html" : formats[0]
-  const htmlBytes = html ? Buffer.byteLength(html) : 0
-  const jsonBytes = json ? Buffer.byteLength(json) : 0
   return {
     file: outputs[primary],
     files,
-    htmlSize: htmlBytes,
-    bytes: formats.reduce((sum, format) => sum + (format === "html" ? htmlBytes : jsonBytes), 0),
+    htmlSize: Buffer.byteLength(html),
+    bytes: formats.reduce((sum, format) => sum + Buffer.byteLength(bodies[format]), 0),
     conversation,
   }
 }
@@ -1781,7 +1928,7 @@ export default Plugin.define({
             includeFiles: { type: "boolean", description: "Embed local file/image attachments as data URIs (default true)" },
             redact: { type: "boolean", description: "Redact obvious secrets (API keys, tokens, {env:VAR} refs); default true" },
             title: { type: "string", description: "Override the title shown in the report header" },
-            format: { type: "string", description: "Comma-separated formats: html, json (default html)" },
+            format: { type: "string", description: "Comma-separated formats: html, md, json (default html)" },
           },
           additionalProperties: false,
         },

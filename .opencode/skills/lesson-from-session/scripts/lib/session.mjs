@@ -118,11 +118,12 @@ function toolCallCurrent(card) {
   const str = card[0] ?? card;
   const name = str.match(/<b>([\s\S]*?)<\/b>/) || str.match(/class="tool-name"[^>]*>([\s\S]*?)<\/span>/);
   const path = str.match(/<code>([\s\S]*?)<\/code>/) || str.match(/class="tool-path"[^>]*>([\s\S]*?)<\/span>/);
-  const status = str.match(/class="st (?:ok|fail)"[^>]*>([\s\S]*?)<\/span>/) || str.match(/class="tool-status[^"]*"[^>]*>([\s\S]*?)<\/span>/);
+  const status = str.match(/class="st (ok|fail)"/) || str.match(/class="tool-status[^"]*"[^>]*>([\s\S]*?)<\/span>/);
   const diffSrc = str.match(DIFFSRC);
   const toolName = name ? lower(norm(text(name[1]))) : '?';
   const toolPath = path ? norm(text(path[1])) : '';
-  const toolStatus = status ? norm(text(status[1])) : '';
+  // The class carries the outcome; the label may be localized (e.g. "diterapkan").
+  const toolStatus = status ? (status[1] === 'ok' ? 'completed' : status[1] === 'fail' ? 'failed' : norm(text(status[1]))) : '';
   let diff = '';
   if (diffSrc) diff = text(diffSrc[1]);
   let content = '';
@@ -140,14 +141,21 @@ function toolCallCurrent(card) {
   }
   const term = str.match(/<pre class="term"[^>]*>([\s\S]*?)<\/pre>/);
   const output = term ? [{ label: 'output', kind: 'output', body: text(term[1]) }] : [];
+  // Current DOM stores the tool call input in a direct pre.tool-input child,
+  // not in the legacy .tool-row wrapper.
+  const inputPre = str.match(/<pre class="tool-input"[^>]*>([\s\S]*?)<\/pre>/);
+  const input = [
+    ...(inputPre ? [{ label: 'input', kind: 'tool-input', body: text(inputPre[1]) }] : []),
+    ...(content ? [{ label: 'content', kind: 'tool-input', body: content }] : []),
+  ];
   return {
     name: toolName,
     summary: toolPath,
     status: toolStatus,
     diff,
     content,
-    rows: content ? [{ label: 'content', kind: 'tool-input', body: content }] : [],
-    input: content ? [{ label: 'content', kind: 'tool-input', body: content }] : [],
+    rows: input,
+    input,
     output,
   };
 }
