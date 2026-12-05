@@ -12,7 +12,7 @@ An [OpenCode](https://opencode.ai) plugin that exports the current conversation 
 - **Direct command** — `/export-session` exports immediately without a prompt, a model turn, or a session entry.
 - **TUI progress and browser open:** the TUI companion shows an `Exporting session...` toast, then the saved path, and opens the report.
 - **Full history after compaction:** the exporter reads the stored transcript instead of only the active post-compaction context.
-- **Self-exclusion** — legacy `/export-html` invocations (the command prompt and `export_session`/`export_html` tool calls) are stripped from the report, so exports never contain themselves.
+- **Self-exclusion** — legacy export invocations (old command prompts and `export_session`/`export_html` tool calls) are stripped from the report, so exports never contain themselves.
 - **Lesson-from-session skill** — bundled in `.opencode/skills/lesson-from-session`, turns an export into `docs/tutorials/<slug>.md` with every command and output verified verbatim against the session.
 - **Themes** — `light`, `dark`, or `auto`.
 
@@ -71,11 +71,11 @@ called through the API.
 
 | Option | Description |
 |--------|-------------|
-| `--output <path>` | Output file (`.html`/`.htm`) or directory (created if missing) |
+| `--output <path>` | Output file (`.html`/`.htm`/`.md`/`.json`) or directory (created if missing) |
 | `--theme dark\|light\|auto` | Color theme |
-| `--include-reasoning` | Include thinking/reasoning blocks |
-| `--no-include-reasoning` | Exclude thinking/reasoning blocks (included by default for json/md) |
-| `--format json\|md\|html` | Comma-separated export formats (default: html) |
+| `--include-reasoning` | Include thinking/reasoning blocks (already the default for every format) |
+| `--no-include-reasoning` | Exclude thinking/reasoning blocks |
+| `--format html\|md\|json` | Comma-separated export formats (default: html) |
 | `--no-include-files` | Do not embed local files as data URIs (embedding is on by default) |
 | `--no-redact` | Disable secret redaction |
 | `--title <text>` | Override report title |
@@ -86,7 +86,8 @@ Default output is `./exports/<title>-<timestamp>.html` under the session's
 working directory (which may be a git worktree). Use `--output` to place it
 elsewhere. A leading `~` expands to your home directory. If `--output` is a
 directory (existing, missing, or ending in `/`), the default filename is
-written inside it. A path ending in `.html` or `.htm` is treated as a file.
+written inside it. A path ending in `.html`, `.htm`, `.md`, `.markdown`,
+or `.json` is treated as a file; the extension must match the requested format.
 
 ### Export formats
 
@@ -108,9 +109,29 @@ TUI toast lists every exported file ("N files exported: ...").
 
 ```json
 {
-  "meta": { "id": "ses_...", "title": "...", "model": { "providerID": "...", "id": "..." }, "tokens": { "input": 0, "output": 0 } },
-  "messages": [{ "role": "user", "items": [{ "kind": "text", "text": "..." }] }],
-  "stats": { "messages": 0, "tools": 0, "errors": 0, "redactions": 0 }
+  "meta": {
+    "title": "...",
+    "model": "anthropic/claude-sonnet-4-6",
+    "directory": "/path/to/project",
+    "created": "2026-12-05T00:52:29.753Z",
+    "updated": "2026-12-05T00:52:29.753Z",
+    "tokens": { "input": 1200, "output": 340, "reasoning": 90 },
+    "cost": 0.0042
+  },
+  "messages": [
+    {
+      "index": 1,
+      "role": "assistant",
+      "timestamp": "2026-12-05T00:52:29.817Z",
+      "items": [
+        { "kind": "text", "text": "...", "html": "<p>...</p>" },
+        { "kind": "reasoning", "text": "...", "html": "<p>...</p>" },
+        { "kind": "tool", "name": "edit", "status": "completed", "duration": null, "input": {}, "output": "...", "diff": "..." }
+      ]
+    }
+  ],
+  "stats": { "turns": 2, "tools": 1, "files": 1 },
+  "files": [{ "path": "server.ts", "additions": 1, "deletions": 0 }]
 }
 ```
 
@@ -160,7 +181,10 @@ plugin-tests/export-session-v2.test.ts       # V2 plugin shape
 plugin-tests/export-session-v2adapter.test.ts # V2 message adapter
 plugin-tests/export-session-v2-native.test.ts # V2-native tool payloads + attachments
 plugin-tests/export-format.test.ts           # JSON/Markdown writers
+plugin-tests/export-json.test.ts             # JSON schema + multi-format
+plugin-tests/export-md.test.ts               # Markdown archive + multi-format
 plugin-tests/export-tui.test.ts              # TUI status watcher + toasts
+plugin-tests/test-buttons-rail.test.ts       # rail structure + buttons
 plugin-tests/lesson-from-session.test.ts     # lesson-from-session skill
 plugin-tests/open-report.test.ts             # browser command mapping
 plugin-tests/fixtures/                       # test fixtures

@@ -117,6 +117,21 @@ describe("lesson-from-session: parse current HTML", () => {
     // Content should be extracted from the diffsrc block
     expect(tool.diff).toContain('export const hello = "world"');
   });
+
+  it("parses tool input from pre.tool-input", () => {
+    const raw = [
+      '<!doctype html><html><body><article class="turn">',
+      '<section class="tool"><header><b>shell</b><code>bash</code><span class="st ok">diterapkan</span></header>',
+      '<pre class="tool-input">npx bun test plugin-tests/</pre>',
+      '<pre class="term">148 pass</pre></section></article></body></html>',
+    ].join("");
+    const { turns } = parseSession(raw, "inline.html");
+    const tool = turns[0].tools[0];
+    expect(tool.name).toBe("shell");
+    expect(tool.status).toBe("completed");
+    expect(tool.input[0].body).toBe("npx bun test plugin-tests/");
+    expect(tool.output[0].body).toContain("148 pass");
+  });
 });
 
 describe("lesson-from-session: render write step prefers content", () => {

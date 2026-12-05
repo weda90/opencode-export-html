@@ -777,8 +777,10 @@ main{min-width:0;overflow-x:clip}
 .markdown img,.user img{max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
 
 /* reasoning: lebih redup, serif miring, garis ungu di kiri, tertutup secara default */
-details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute)}
-details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think)}
+details.think{margin:.8rem 0;border-left:3px solid var(--think);padding-left:.9rem;color:var(--mute);overflow:hidden}
+details.think summary{cursor:pointer;font:13px var(--mono);color:var(--think);list-style:none}
+details.think summary::-webkit-details-marker{display:none}
+details.think[open]{max-height:60vh;overflow:auto}
 details.think p{font-style:italic;margin:.5rem 0 0}
 
 /* tool card: header ringkas, body bisa berupa diff atau terminal */
@@ -1051,7 +1053,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         const t = it
         const isFileDiff = (t.tool === "edit" || t.tool === "apply_patch") && t.diff !== undefined
         const isWrite = t.tool === "write" && t.content !== undefined
-        const isTerm = t.tool === "bash" || t.tool === "grep" || t.tool === "glob"
+        const isTerm = t.tool === "bash" || t.tool === "shell" || t.tool === "grep" || t.tool === "glob"
         
         let evType = "tool"
         if (isFileDiff || isWrite) evType = "diff"
@@ -1092,7 +1094,7 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         let toolIcon = "📖"
         if (t.tool === "edit") toolIcon = "✎"
         else if (t.tool === "write") toolIcon = "✎"
-        else if (t.tool === "bash") toolIcon = "▶"
+        else if (t.tool === "bash" || t.tool === "shell") toolIcon = "▶"
         else if (t.tool === "read") toolIcon = "📖"
         else if (t.tool === "grep") toolIcon = "🔍"
         else if (t.tool === "glob") toolIcon = "📁"
@@ -1122,12 +1124,15 @@ async function renderConversation(conv: Conversation, opts: ExportOptions, cwd: 
         
         let body = ""
         if (isTerm) {
-          // Terminal: copy button in header, output in pre.term
+          // Terminal: copy button in header, input + output in pre.term
           const copyBtn = `<button class="btn copy" data-cmd="${escapeHtml(headerCode)}">Salin</button>`
+          const termIn = headerCode && headerCode.trim()
+            ? `<pre class="term" style="max-height:0;padding:0;margin:0"><span class="cmd">$ </span>${escapeHtml(headerCode.trim())}</pre>`
+            : `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>`
           const termOut = t.output != null && t.output !== ""
             ? `<pre class="term">${await highlightPlainAsync(t.output)}</pre>`
             : `<pre class="term" style="max-height:0;padding:0;margin:0"></pre>`
-          body = termOut
+          body = termIn + termOut
           // Insert copy button before status badge in header (rebuild header)
           items.push(
             `<section class="tool" data-ev="${evType}">` +
@@ -1565,7 +1570,7 @@ export function renderMarkdown(conv: Conversation, opts: ExportOptions = {}, fil
   return `${lines.join("\n")}\n`
 }
 
-/* ------------------------------ 7. tool ---------------------------------- */
+/* ---------------------------- Shell writer --------------------------------- */
 
 export function expandHome(value: string, home = os.homedir()): string {
   if (value === "~") return home
@@ -1590,7 +1595,10 @@ export function parseFormats(format?: string): ExportFormat[] {
   const formats: ExportFormat[] = []
   for (const raw of requested) {
     const value: ExportFormat | undefined =
-      raw === "html" || raw === "export-html" ? "html" : raw === "md" || raw === "markdown" ? "md" : raw === "json" ? "json" : undefined
+      raw === "html" || raw === "export-html" ? "html" :
+      raw === "md" || raw === "markdown" ? "md" :
+      raw === "json" ? "json" :
+      undefined
     if (!value) throw new Error(`Unknown format: ${raw}`)
     if (!formats.includes(value)) formats.push(value)
   }
